@@ -4,5 +4,5 @@
   "cma-cgm": {"version": 0, "summary": "Baseline before per-carrier version tracking"},
   "msc": {"version": 0, "summary": "Baseline before per-carrier version tracking"},
   "wan-hai": {"version": 0, "summary": "Baseline before per-carrier version tracking"},
-  "shared": {"version": 2, "summary": "Refresh superseded Ubuntu pins to release the carrier deployment ledger"}
+  "shared": {"version": 3, "summary": "Pin libXi, libXrender and JPEG XL updates for the ECS image scan"}
 }
