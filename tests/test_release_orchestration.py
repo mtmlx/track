@@ -5,11 +5,33 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 import subprocess
+import sys
 import pytest
 
-spec = importlib.util.spec_from_file_location('track_release', Path(__file__).parents[1] / 'deploy/aws-ecs/release/release.py')
+release_dir = Path(__file__).parents[1] / 'deploy/aws-ecs/release'
+sys.path.insert(0, str(release_dir))
+spec = importlib.util.spec_from_file_location('track_release', release_dir / 'release.py')
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
+
+
+def test_carrier_versions_distinguish_behavior_changes_from_shared_image_rollout():
+    old = {name: {'version': 0, 'summary': 'Baseline'} for name in (*release.CARRIERS, 'shared')}
+    current = {**old, 'one': {'version': 1, 'summary': 'ONE return handling'}}
+    changed = release.changed_components(current, old, (*release.CARRIERS, 'shared'))
+    schedules = {f'track-trace-{name}-every-6h': {'Target': {'EcsParameters': {
+        'TaskDefinitionArn': f'track-trace-{name}:10'}}} for name in release.CARRIERS}
+    provenance = {'pr_author': 'author', 'merged_by': 'merger',
+                  'deployment_triggering_actor': 'deployer'}
+    result = release.deployment_record('sha', 'image@digest', current, changed,
+                                       release.CARRIERS, schedules, provenance, 'role')
+    assert result['provenance'] == provenance
+    assert result['carriers']['one']['carrier_change']
+    assert not result['carriers']['msc']['carrier_change']
+    assert result['carriers']['msc']['task_definition'] == 'track-trace-msc:10'
+    with pytest.raises(ValueError, match='Increment'):
+        release.changed_components({**old, 'one': {'version': 0, 'summary': 'Changed'}},
+                                   old, (*release.CARRIERS, 'shared'))
 
 
 def test_iam_drift_stops_release_before_any_aws_write(monkeypatch, tmp_path):
@@ -18,6 +40,8 @@ def test_iam_drift_stops_release_before_any_aws_write(monkeypatch, tmp_path):
     monkeypatch.setenv('GITHUB_REF', 'refs/heads/main')
     monkeypatch.setenv('GITHUB_REPOSITORY', 'mtmlx/track')
     monkeypatch.setattr(release.subprocess, 'check_output', lambda *a, **k: sha)
+    monkeypatch.setattr(release, 'manifest_changes', lambda: ({}, []))
+    monkeypatch.setattr(release, 'github_provenance', lambda _: {})
     client = Mock()
     client.get_caller_identity.return_value = {'Account': release.ACCOUNT}
     session = Mock()

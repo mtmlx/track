@@ -1,0 +1,8 @@
+{
+  "one": {"version": 0, "summary": "Baseline before per-carrier version tracking"},
+  "maersk": {"version": 0, "summary": "Baseline before per-carrier version tracking"},
+  "cma-cgm": {"version": 0, "summary": "Baseline before per-carrier version tracking"},
+  "msc": {"version": 0, "summary": "Baseline before per-carrier version tracking"},
+  "wan-hai": {"version": 0, "summary": "Baseline before per-carrier version tracking"},
+  "shared": {"version": 1, "summary": "Record carrier deployment versions and GitHub attribution"}
+}
