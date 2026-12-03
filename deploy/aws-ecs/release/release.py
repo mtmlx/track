@@ -9,6 +9,7 @@ import sys
 import time
 
 import boto3
+from carrier_versions import changed_components, deployment_record, github_provenance
 
 REGION = 'us-east-2'
 ACCOUNT = '525753067477'
@@ -103,6 +104,16 @@ def promote(scheduler, before, after, save):
         raise
 
 
+def manifest_changes():
+    manifest_path = 'deploy/carrier-changes.json'
+    manifest = json.loads(Path(manifest_path).read_text())
+    parent = subprocess.check_output(['git', 'rev-parse', 'HEAD^'], text=True).strip()
+    parent_paths = subprocess.check_output(['git', 'ls-tree', '--name-only', parent, manifest_path], text=True)
+    previous = json.loads(subprocess.check_output(
+        ['git', 'show', f'{parent}:{manifest_path}'], text=True)) if parent_paths.strip() else {}
+    return manifest, changed_components(manifest, previous, (*CARRIERS, 'shared'))
+
+
 def main():
     sha = os.environ['RELEASE_SHA']
     if not re.fullmatch('[0-9a-f]{40}', sha):
@@ -111,8 +122,11 @@ def main():
         raise RuntimeError('Only protected mtmlx/track main can release')
     if subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() != sha:
         raise RuntimeError('Checkout does not match release SHA')
+    manifest, changed = manifest_changes()
+    provenance = github_provenance(sha)
     session = boto3.Session(region_name=REGION)
-    if session.client('sts').get_caller_identity()['Account'] != ACCOUNT:
+    identity = session.client('sts').get_caller_identity()
+    if identity['Account'] != ACCOUNT:
         raise RuntimeError('Wrong AWS account')
     s3, cb, ecr, ecs, scheduler = [session.client(n) for n in ['s3', 'codebuild', 'ecr', 'ecs', 'scheduler']]
     EVIDENCE.mkdir(exist_ok=True)
@@ -199,6 +213,8 @@ def main():
         after[name]['Target']['EcsParameters']['TaskDefinitionArn'] = new
     save('planned-schedules.json', after)
     promote(scheduler, before, after, save)
+    save('carrier-deployments.json', deployment_record(
+        sha, image, manifest, changed, CARRIERS, after, provenance, identity['Arn']))
     save('release.json', {'commit':sha,'image':image,'schedules':after,'status':'schedule targets verified',
                           'note':'Workers execute on their existing schedules; production write results are not yet verified.'})
     print('Verified ECS schedule targets for', sha, digest)

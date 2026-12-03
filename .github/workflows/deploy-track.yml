@@ -18,9 +18,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Install application and test dependencies
         run: python -m pip install . boto3==1.43.61 pytest==9.1.1
       - run: python -m pytest tests/test_release_orchestration.py -q
+      - name: Validate carrier version manifest
+        run: PYTHONPATH=deploy/aws-ecs/release python -c 'from release import manifest_changes; manifest_changes()'
       - name: Verify read-only carrier movement publication
         run: PYTHONPATH=src python -m pytest tests/test_movement_archive.py tests/test_scheduled_movement_archive.py -q
       - name: Validate per-container timestamps and completion counters
@@ -48,11 +51,13 @@ jobs:
     timeout-minutes: 75
     permissions:
       contents: read
+      pull-requests: read
       id-token: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: aws-actions/configure-aws-credentials@ff717079ee2060e4bcee96c4779b553acc87447c
         with:
           role-to-assume: arn:aws:iam::525753067477:role/TrackGitHubDeployRole
@@ -65,6 +70,7 @@ jobs:
         run: python deploy/aws-ecs/release/release.py
         env:
           RELEASE_SHA: ${{ github.sha }}
+          RELEASE_GITHUB_TOKEN: ${{ github.token }}
           TRACK_MOVEMENT_READ_ONLY_LIST_IDS: ${{ secrets.TRACK_MOVEMENT_READ_ONLY_LIST_IDS }}
           TRACK_ONE_ARCHIVE_RETURN_WRITE_TASK_IDS: ${{ vars.TRACK_ONE_ARCHIVE_RETURN_WRITE_TASK_IDS }}
       - name: Preserve release evidence
