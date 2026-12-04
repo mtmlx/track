@@ -49,7 +49,7 @@ def task_request(client, baseline, image, family=None):
     runtime_config = RUNTIME_CONFIG.copy()
     movement_lists = os.environ.get('TRACK_MOVEMENT_READ_ONLY_LIST_IDS', '').strip()
     archive_carrier = ARCHIVE_CARRIERS.get(baseline['family'])
-    if baseline['family'] in {'track-trace-cma-cgm', 'track-trace-one'}:
+    if baseline['family'] in {'track-trace-cma-cgm', 'track-trace-one', 'track-trace-maersk'}:
         runtime_config['CLICKUP_CF_ETA'] = 'a99e0008-d933-427c-a6b1-da42dd451ebc'
     if archive_carrier == 'one':
         return_ids = os.environ.get('TRACK_ONE_ARCHIVE_RETURN_WRITE_TASK_IDS', '').strip()
