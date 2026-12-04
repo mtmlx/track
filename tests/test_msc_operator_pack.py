@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from shipment_sync.msc_operator_pack import _read_capture, build_package, main
+from shipment_sync.msc_operator_pack import _read_capture, build_package, build_reviewed_batch, main
 from test_msc_browser_assisted import _capture
 
 
@@ -48,6 +48,31 @@ def test_package_accepts_exact_veracruz_country_alias(setup_capture):
     batch, report = build_package(manifest, directory, now=now)
     assert len(batch['captures']) == 1
     assert report['destination_port'] == 'Veracruz, MX'
+
+
+def test_reviewed_batch_is_preview_only(setup_capture, tmp_path):
+    from shipment_sync.msc_browser_assisted import read_import_batch
+
+    manifest, directory, now = setup_capture
+    root = tmp_path / "batch-captures"
+    root.mkdir()
+    directory.rename(root / manifest["task_id"])
+    other = root / "second"
+    other.mkdir()
+    (other / "MSCU7654321.txt").write_text(_capture("MSCU7654321", "19/09/2026", "ANTWERP 81W"))
+    approved = {**manifest, "approved_for_preview": True, "reviewed_tags": []}
+    second = {**approved, "task_id": "second", "containers": ["MSCU7654321"]}
+    request = {"schema_version": 1, "shipments": [approved, second]}
+    batch, report = build_reviewed_batch(request, root, now=now)
+    file = tmp_path / "batch.json"
+    file.write_text(json.dumps(batch))
+    assert [capture.task_id for capture in read_import_batch(file)[0]] == ["testtask", "second"]
+    assert len(report["shipments"]) == 2
+    with pytest.raises(ValueError, match="cannot be applied"):
+        read_import_batch(file, apply=True)
+    second["reviewed_tags"] = ["legal-case-do-not-update"]
+    with pytest.raises(ValueError, match="non-legal-hold"):
+        build_reviewed_batch(request, root, now=now)
 
 
 @pytest.mark.parametrize("change", [

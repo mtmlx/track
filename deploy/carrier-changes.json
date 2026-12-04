@@ -2,7 +2,7 @@
   "one": {"version": 0, "summary": "Baseline before per-carrier version tracking"},
   "maersk": {"version": 0, "summary": "Baseline before per-carrier version tracking"},
   "cma-cgm": {"version": 0, "summary": "Baseline before per-carrier version tracking"},
-  "msc": {"version": 0, "summary": "Baseline before per-carrier version tracking"},
+  "msc": {"version": 1, "summary": "Add reviewed browser batch packaging for AWS preview only"},
   "wan-hai": {"version": 0, "summary": "Baseline before per-carrier version tracking"},
   "shared": {"version": 3, "summary": "Pin libXi, libXrender and JPEG XL updates for the ECS image scan"}
 }
