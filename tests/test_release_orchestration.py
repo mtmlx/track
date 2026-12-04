@@ -157,7 +157,7 @@ def test_release_binds_read_only_archive_to_supported_carrier(monkeypatch):
 
 
 @pytest.mark.parametrize('carrier', release.CARRIERS)
-def test_replacement_eta_target_is_limited_to_cma_one_and_maersk(monkeypatch, carrier):
+def test_all_carriers_use_replacement_eta_target(monkeypatch, carrier):
     monkeypatch.delenv('TRACK_MOVEMENT_READ_ONLY_LIST_IDS', raising=False)
     old_eta = {'name': 'CLICKUP_CF_ETA', 'valueFrom': 'previous-eta-config'}
     token = {'name': 'CLICKUP_API_TOKEN', 'valueFrom': 'keep-token'}
@@ -169,10 +169,6 @@ def test_replacement_eta_target_is_limited_to_cma_one_and_maersk(monkeypatch, ca
         operation_model=lambda _: SimpleNamespace(input_shape=shape))))
     container = release.task_request(client, baseline, 'new')['containerDefinitions'][0]
     env = {entry['name']: entry['value'] for entry in container['environment']}
-    if carrier in {'cma-cgm', 'one', 'maersk'}:
-        assert env['CLICKUP_CF_ETA'] == 'a99e0008-d933-427c-a6b1-da42dd451ebc'
-        assert container['secrets'] == [token]
-    else:
-        assert 'CLICKUP_CF_ETA' not in env
-        assert container['secrets'] == [old_eta, token]
+    assert env['CLICKUP_CF_ETA'] == 'a99e0008-d933-427c-a6b1-da42dd451ebc'
+    assert container['secrets'] == [token]
     assert baseline['containerDefinitions'][0]['secrets'] == [old_eta, token]
