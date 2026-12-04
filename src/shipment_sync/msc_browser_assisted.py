@@ -198,12 +198,17 @@ def status_from_browser_capture(text: str) -> ShipmentStatus:
         and same_port(status.destination_port, move.location)
         and move.event_time is not None
         and (move.event_state == "estimated" or move.event_state == "actual" and move.event_time <= now)]
-    arrival = max(arrivals, key=lambda move: (move.event_state == "actual", move.event_time)) if arrivals else None
-    if not eta or arrival and arrival.event_state == "actual":
-        # A rail-ramp arrival or ocean discharge must not replace ocean arrival.
-        status.eta_time = arrival.event_time if arrival else None
-        status.eta_local_text = arrival.event_time_local_text if arrival else None
-        status.status_text = f"ETA {status.eta_time.isoformat()}" if status.eta_time else "ETA unavailable"
+    forecast = max((move for move in arrivals if move.event_state == "estimated"),
+                   key=lambda move: move.event_time, default=None)
+    status.msc_actual_arrival = max((move for move in arrivals if move.event_state == "actual"),
+                                    key=lambda move: move.event_time, default=None)
+    destination_arrival = status.msc_actual_arrival or forecast
+    if destination_arrival:
+        status.final_vessel_voyage = destination_arrival.vessel_voyage
+    if not eta or status.msc_actual_arrival:
+        status.eta_time = forecast.event_time if forecast else None
+        status.eta_local_text = forecast.event_time_local_text if forecast else None
+    status.status_text = f"ETA {status.eta_time.isoformat()}" if status.eta_time else "ETA unavailable"
     status.require_destination_evidence = True
     # A visible page is reliable for movement facts but not a blanket authority
     # to replace a manually corrected container list.
@@ -377,7 +382,7 @@ def consolidate_browser_statuses(
         ):
             raise ValueError("MSC place of delivery is missing or disagrees across containers")
     eta_values = {_canonical_datetime(status.eta_time) for status in statuses}
-    vessel_values = {_canonical_text(status.vessel_voyage) for status in statuses}
+    vessel_values = {_canonical_text(status.final_vessel_voyage or status.vessel_voyage) for status in statuses}
     if len(eta_values) > 1 or len(vessel_values) > 1:
         raise ValueError(
             "MSC browser results disagree across containers on shipment ETA or final vessel/voyage; "
@@ -536,7 +541,8 @@ def _capture_events(lines: list[str]) -> list[dict[str, str]]:
             "Date": line,
             "Location": location,
             "Description": description,
-            "Status": "estimated" if "estimated" in description.casefold() else "actual",
+            "status": "estimated" if re.search(r"\b(estimated|planned|intended|expected|scheduled|forecast)\b",
+                                               description, re.IGNORECASE) else "actual",
             "SourceEventName": description,
         }
         if vessel_voyage.upper() in {"EMPTY", "LADEN"}:

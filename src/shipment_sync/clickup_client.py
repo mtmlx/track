@@ -192,6 +192,7 @@ class ClickUpClient:
                     destination_port=_shipment_destination(fields),
                     master_bl_no=_field_text(fields.get(self.settings.cf_master_bl)),
                     tags=_task_tags(task),
+                    ata_field_id=_ata_field_id(fields),
                     workflow_status_names=self._workflow_status_names(list_id, _task_status_text(task), list_name),
                 )
             )
@@ -268,6 +269,7 @@ class ClickUpClient:
                     destination_port=_shipment_destination(fields),
                     master_bl_no=_field_text(fields.get(self.settings.cf_master_bl)),
                     tags=_task_tags(task),
+                    ata_field_id=_ata_field_id(fields),
                     workflow_status_names=self._workflow_status_names(list_id, _task_status_text(task), list_obj.get("name")),
                     current_field_values={
                         field_id: field_payload.get("value")
@@ -1290,6 +1292,12 @@ def _shipment_destination(fields: dict[str, dict[str, Any]]) -> str | None:
     return _field_text(fields.get("303d68fa-f250-43ac-abe8-17b70e07b46d"))
 
 
+def _ata_field_id(fields: dict[str, dict[str, Any]]) -> str | None:
+    matches = [key for key, field in fields.items()
+               if field.get("type") == "date" and str(field.get("name", "")).strip().casefold() == "ata/"]
+    return matches[0] if len(matches) == 1 else None
+
+
 def _expected_container_count(custom_fields: Any) -> int | None:
     if not isinstance(custom_fields, list):
         return None
@@ -1328,6 +1336,14 @@ def _build_direct_event_field_updates(*, status: ShipmentStatus, settings: Setti
         )
 
     ordered_moves = _order_moves_ascending(status.recent_moves)
+    if status.raw_source == "msc-browser-assisted:capture" and shipment.ata_field_id:
+        arrival = status.msc_actual_arrival
+        if (arrival and arrival.event_state == "actual"
+                and arrival.event_time is not None and arrival.event_time <= datetime.now(timezone.utc)
+                and same_port(status.destination_port, arrival.location)):
+            value = _coerce_display_date(arrival.event_time_local_text, arrival.event_time)
+            if value is not None:
+                updates.append(ShipmentFieldWrite(shipment.ata_field_id, value, "date", "ATA"))
     one_origin_forecast = status.raw_source == "https://apix.one-line.com/v2/events" or (
         carrier_name(shipping_line) == "ONE" and status.booking_only
         and status.raw_source == "https://ecomm.one-line.com/api/v1/edh/containers/track-and-trace/search")
@@ -2814,15 +2830,15 @@ def _format_move_line(move: MovementEvent | None, *, now_utc: datetime | None = 
 
 
 def _effective_event_state(move: MovementEvent, *, now_utc: datetime | None) -> str | None:
+    state = _normalize_event_state(move.event_state)
+    if state == "estimated":
+        return "estimate"
     baseline = now_utc or datetime.now(timezone.utc)
     if move.event_time is not None:
         return "actual" if move.event_time.date() <= baseline.date() else "estimate"
 
-    state = _normalize_event_state(move.event_state)
     if state == "actual":
         return "actual"
-    if state == "estimated":
-        return "estimate"
     return None
 
 

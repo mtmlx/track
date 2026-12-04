@@ -42,6 +42,13 @@ def schedule_request(client, snapshot):
     return {k: copy.deepcopy(v) for k, v in snapshot.items() if k in keys and k != 'ClientToken'}
 
 
+def validate_schedule_scope(carrier, snapshot):
+    allowed_states = {'ENABLED', 'DISABLED'} if carrier == 'msc' else {'ENABLED'}
+    if (snapshot['State'] not in allowed_states
+            or snapshot['Target']['Arn'] != f'arn:aws:ecs:{REGION}:{ACCOUNT}:cluster/{CLUSTER}'):
+        raise RuntimeError('Unexpected schedule scope/state')
+
+
 def task_request(client, baseline, image, family=None):
     keys = client.meta.service_model.operation_model('RegisterTaskDefinition').input_shape.members
     result = {k: copy.deepcopy(v) for k, v in baseline.items() if k in keys}
@@ -176,8 +183,7 @@ def main():
     for carrier in CARRIERS:
         name = f'track-trace-{carrier}-every-6h'
         snap = scheduler.get_schedule(Name=name, GroupName='default')
-        if snap['State'] != 'ENABLED' or snap['Target']['Arn'] != f'arn:aws:ecs:{REGION}:{ACCOUNT}:cluster/{CLUSTER}':
-            raise RuntimeError('Unexpected schedule scope/state')
+        validate_schedule_scope(carrier, snap)
         before[name] = schedule_request(scheduler, snap)
         td = ecs.describe_task_definition(taskDefinition=snap['Target']['EcsParameters']['TaskDefinitionArn'])['taskDefinition']
         if td['family'] != f'track-trace-{carrier}':

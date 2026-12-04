@@ -66,6 +66,66 @@ def test_build_queue_uses_container_references_before_booking() -> None:
     assert items[0].booking_no == "BOOK-1"
 
 
+@pytest.mark.parametrize(("description", "state", "field"), [
+    ("Estimated Time of Arrival", "estimated", "ETA"),
+    ("Vessel Arrival", "actual", "ATA"),
+])
+def test_msc_browser_arrival_keeps_estimate_and_actual_separate(description, state, field):
+    from types import SimpleNamespace
+
+    from shipment_sync.clickup_client import _build_direct_event_field_updates, _effective_event_state
+
+    status = status_from_browser_capture(f"""Container MSDU8017761
+Port of Discharge
+Puerto Barrios, GT
+04/12/2025
+Puerto Barrios, GT
+{description}
+MSC ACAPULCO IV LE648R
+""")
+    assert status.recent_moves[0].event_state == state
+    assert _effective_event_state(status.recent_moves[0], now_utc=None) == (
+        "estimate" if state == "estimated" else "actual"
+    )
+    shipment = ShipmentRef("task", "Shipment", "MSC", None, "MSDU8017761", "list", ata_field_id="ata")
+    settings = SimpleNamespace(cf_eta="eta", cf_etd=None, cf_gate_in_full=None,
+                               cf_gate_out_empty=None, cf_discharge_date=None,
+                               cf_gate_out_delivery=None, cf_gate_in_empty=None)
+    updates = _build_direct_event_field_updates(status=status, settings=settings, shipment=shipment)
+    assert [update.label for update in updates] == [field]
+
+
+def test_destination_voyage_wins_over_actual_origin_loading():
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+
+    from shipment_sync.clickup_client import _effective_vessel_voyage
+
+    status = status_from_browser_capture("""Container MSDU8017761
+Port of Discharge
+Puerto Barrios, GT
+04/12/2025
+Puerto Barrios, GT
+Estimated Time of Arrival
+MSC ACAPULCO IV LE648R
+20/11/2025
+New Orleans, US
+Export Loaded on Vessel
+MSC ACAPULCO IV LE646A
+""")
+    shipment = ShipmentRef("task", "Shipment", "MSC", None, "MSDU8017761", "list")
+    settings = SimpleNamespace(cf_vessel_voyage="vessel", **{
+        f"clickup_status_{step}": step for step in (
+            "pending_booking", "booking_confirmed", "collected", "origin_port", "in_transit",
+            "arriving", "arrived_port", "en_route_warehouse", "in_warehouse", "empty_returned",
+        )
+    })
+    assert _effective_vessel_voyage(
+        shipment=shipment, status=status, settings=settings,
+        field_values={"vessel": "MSC ACAPULCO IV LE648R"}, now_utc=datetime.now(timezone.utc),
+    ) == "MSC ACAPULCO IV LE648R"
+
+
 def test_msc_line_normalization_accepts_registered_aliases() -> None:
     assert is_msc_line("MSC")
     assert is_msc_line("Mediterranean Shipping Company")
