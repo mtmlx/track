@@ -4,6 +4,7 @@ from shipment_sync.carriers.wan_hai import (
     _build_reference_attempts,
     _extract_booking_detail_containers,
     _looks_like_anti_bot_page,
+    _parse_booking_detail_page,
     _status_from_parsed,
 )
 from shipment_sync.clickup_client import _extract_wan_hai_reference_hints
@@ -99,3 +100,28 @@ def test_wan_hai_status_sets_vessel_voyage_from_booking_detail() -> None:
     )
 
     assert status.vessel_voyage == "KOTA SANTOS 020E"
+
+
+def test_wan_hai_arrival_evidence_uses_pod_row_not_place_of_delivery():
+    from datetime import datetime, timezone
+
+    from shipment_sync.arrival_fields import destination_arrivals
+
+    detail = _parse_booking_detail_page("""<h1>Tracking Information Content [By Book No.]</h1>
+      <table>
+        <tr><td>Port of Discharging</td><td>PUERTO QUETZAL (GT)</td>
+            <td>Estimated Arrival Date</td><td>2026/06/24</td></tr>
+        <tr><td>Place of Delivery</td><td>GUATEMALA CITY (GT)</td>
+            <td>Estimated Arrival Date</td><td>2026/06/26</td></tr>
+        <tr><td>Place of Delivery</td><td>GUATEMALA CITY (GT)</td>
+            <td>Actual Arrival Date</td><td>2026/06/27</td></tr>
+      </table>""")
+    status = _status_from_parsed(
+        cargo_type="2", result={"vessel": "KOTA SANTOS", "voyage": "020E"},
+        detail=detail, discovered_containers=["WHSU4002923"], source_url="https://www.wanhai.com",
+    )
+    shipment = ShipmentRef("task", "Shipment", "Wan Hai", "031G539204", "WHSU4002923",
+                           "list", destination_port="Puerto Quetzal")
+    forecast, actual = destination_arrivals(shipment, status, datetime.now(timezone.utc))
+    assert forecast.event_time.date().isoformat() == "2026-06-24"
+    assert actual is None

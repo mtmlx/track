@@ -174,6 +174,10 @@ class OneAdapter(CarrierAdapter):
         return ShipmentStatus(
             status_text=booking_status, booking_status_text=booking_status, booking_only=True,
             eta_time=arrival[0] if arrival else None, eta_local_text=arrival[1] if arrival else None,
+            destination_forecast=MovementEvent(
+                name="Transport Arrived (ARRI)", location=shipment.destination_port,
+                event_time=arrival[0], event_time_local_text=arrival[1], event_state="estimated",
+            ) if arrival else None,
             origin_departure=departures[0] if departures else None,
             raw_source=url, source_url=_build_one_tracking_url(shipment.booking_no, "B", "C"),
             destination_port=shipment.destination_port, require_destination_evidence=True,

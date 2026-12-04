@@ -10,7 +10,7 @@ from typing import Iterable
 
 from shipment_sync.carriers.msc import _status_from_payload
 from shipment_sync.destination import same_delivery_place, same_port
-from shipment_sync.models import ShipmentRef, ShipmentStatus
+from shipment_sync.models import MovementEvent, ShipmentRef, ShipmentStatus
 from shipment_sync.one_write_holds import write_hold_reason
 
 
@@ -191,6 +191,11 @@ def status_from_browser_capture(text: str) -> ShipmentStatus:
     status.discovered_containers = containers
     status.destination_port = _value_after_label(lines, "Port of Discharge")
     status.place_of_delivery = _value_after_label(lines, "Shipped To")
+    if status.destination_port and eta:
+        status.destination_forecast = MovementEvent(
+            name="Transport Arrived (ARRI)", location=status.destination_port,
+            event_time=status.eta_time, event_time_local_text=eta, event_state="estimated",
+        )
     now = datetime.now(timezone.utc)
     arrivals = [move for move in status.recent_moves
         if move.name.endswith("(ARRI)") and move.vessel_voyage
@@ -406,6 +411,9 @@ def consolidate_browser_statuses(
             if normalized not in discovered:
                 discovered.append(normalized)
     selected.discovered_containers = discovered
+    arrivals = [status.msc_actual_arrival for status in statuses]
+    if not all(arrivals) or len({move.event_time for move in arrivals if move}) != 1:
+        selected.msc_actual_arrival = None
     selected.container_discovery_authoritative = False
     selected.msc_booking_anchored_fallback = booking_fallback
     selected.validated_ocean_port = selected.destination_port

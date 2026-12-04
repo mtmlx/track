@@ -314,6 +314,14 @@ def _parse_booking_detail_page(html: str) -> dict[str, str]:
             continue
         idx += 1
 
+    for label, key in (("Estimated Arrival Date", "pod_estimated_arrival_date"),
+                       ("Actual Arrival Date", "pod_actual_arrival_date")):
+        values = {lines[i + 3] for i in range(len(lines) - 3)
+                  if lines[i] == "Port of Discharging"
+                  and lines[i + 1] == detail.get("port_of_discharging")
+                  and lines[i + 2] == label}
+        if len(values) == 1:
+            detail[key] = values.pop()
     return detail
 
 
@@ -360,6 +368,20 @@ def _status_from_parsed(
         detail.get("vessel") or result.get("vessel"),
         detail.get("voyage") or result.get("voyage"),
     )
+    pod = detail.get("port_of_discharging")
+    pod_eta_local = _parse_wan_hai_date(detail.get("pod_estimated_arrival_date"))
+    pod_eta = parse_event_time(pod_eta_local)
+    forecast = MovementEvent(
+        name="Transport Arrived (ARRI)", location=pod, event_time=pod_eta,
+        event_time_local_text=pod_eta_local, event_state="estimated",
+    ) if pod and pod_eta else None
+    pod_ata_local = _parse_wan_hai_date(detail.get("pod_actual_arrival_date"))
+    pod_ata = parse_event_time(pod_ata_local)
+    actual_arrival = MovementEvent(
+        name="Transport Arrived (ARRI)", location=pod, event_time=pod_ata,
+        event_time_local_text=pod_ata_local, event_state="actual",
+        transport_mode="VESSEL", vessel_voyage=vessel_voyage,
+    ) if pod and pod_ata and vessel_voyage else None
 
     latest_move = None
     if latest_move_name or latest_move_location or latest_move_time_local:
@@ -384,7 +406,8 @@ def _status_from_parsed(
         eta_time=eta_time,
         eta_local_text=eta_local_text,
         latest_move=latest_move,
-        recent_moves=[latest_move] if latest_move is not None else [],
+        recent_moves=[move for move in (latest_move, actual_arrival) if move is not None],
+        destination_forecast=forecast,
         discovered_containers=discovered_containers,
         raw_source=f"wan_hai-playwright:{source_url}",
         source_url=source_url,

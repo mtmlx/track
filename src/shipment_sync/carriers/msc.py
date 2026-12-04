@@ -401,11 +401,20 @@ def _status_from_payload(
     destination_port = extract_first(container, ["PortOfDischarge", "PodName"])
     if not destination_port and isinstance(general, dict):
         destination_port = extract_first(general, ["PortOfDischarge", "PodName"])
+    pod_eta = extract_first(container, ["PodEtaDate", "POD ETA"])
+    if not pod_eta and isinstance(general, dict):
+        pod_eta = extract_first(general, ["FinalPodEtaDate", "PodEtaDate"])
+    pod_eta_time = parse_event_time(pod_eta)
+    destination_forecast = MovementEvent(
+        name="Transport Arrived (ARRI)", location=destination_port,
+        event_time=pod_eta_time, event_time_local_text=pod_eta, event_state="estimated",
+    ) if destination_port and pod_eta_time else None
 
     if eta_only_mode:
         return ShipmentStatus(
             status_text=_eta_status_text(eta_time),
             destination_port=destination_port,
+            destination_forecast=destination_forecast,
             require_destination_evidence=True,
             eta_time=eta_time,
             eta_local_text=eta_local_text,
@@ -420,6 +429,7 @@ def _status_from_payload(
     return ShipmentStatus(
         status_text=(latest_move.name if latest_move else _eta_status_text(eta_time)),
         destination_port=destination_port,
+        destination_forecast=destination_forecast,
         require_destination_evidence=True,
         location=latest_move.location if latest_move else None,
         event_time=latest_move.event_time if latest_move else None,

@@ -63,6 +63,7 @@ class Settings:
     clickup_status_empty_returned: str = "Vacío devuelto"
     status_comment_prefix: str = "Shipment update"
     eta_only_mode: bool = True
+    shared_arrival_fields: bool = False
     recent_moves_limit: int = 0
     shipment_allowed_lines: list[str] | None = None
     shipment_excluded_lines: list[str] | None = None
@@ -191,6 +192,7 @@ class Settings:
             clickup_status_empty_returned=os.getenv("CLICKUP_STATUS_EMPTY_RETURNED", "Vacío devuelto"),
             status_comment_prefix=os.getenv("CLICKUP_STATUS_COMMENT_PREFIX", "Shipment update"),
             eta_only_mode=_bool("SHIPMENT_ETA_ONLY", default=True),
+            shared_arrival_fields=_bool("SHIPMENT_SHARED_ARRIVAL_FIELDS", default=True),
             recent_moves_limit=_int("SHIPMENT_RECENT_MOVES_LIMIT", default=0, min_value=0),
             shipment_allowed_lines=_csv_normalized("SHIPMENT_ALLOWED_LINES"),
             shipment_excluded_lines=_csv_normalized("SHIPMENT_EXCLUDED_LINES"),
