@@ -15,6 +15,38 @@ from shipment_sync.msc_browser_assisted import validate_browser_journey
 from shipment_sync.msc_browser_assisted_main import _download_import_batch, _import_batch
 
 
+@pytest.mark.parametrize(("facility", "return_date", "second_return", "expected"), [
+    ("Consersa Stc", "03/12/2026", True, True),
+    ("Other depot", "03/12/2026", True, False),
+    ("", "03/12/2026", True, False),
+    ("Consersa Stc", "27/11/2026", True, False),
+    ("Consersa Stc", "03/12/2099", True, False),
+    ("Consersa Stc", "03/12/2026", False, False),
+])
+def test_verified_msc_return_depot(facility, return_date, second_return, expected):
+    refs = ("MSBU7786790", "TGBU7424069")
+    shipment = ShipmentRef("task", "Shipment", "MSC", "MEDUALR22286",
+                           ", ".join(refs), "list", expected_container_count=2,
+                           destination_port="Puerto Barrios, GT")
+    entries = []
+    for index, ref in enumerate(refs):
+        returned = f"{return_date}\nPuerto Santo Tomas De Castilla, GT\nEmpty received at CY\nEMPTY\n{facility}\n"
+        capture = MscBrowserCapture("task", f"""Bill of Lading: MEDUALR22286
+Port of Discharge
+Puerto Barrios, GT
+Shipped To
+Guatemala City, GT
+Container {ref}
+{returned if index == 0 or second_return else ""}28/11/2026
+Puerto Barrios, GT
+Import Discharged from Vessel
+MAERSK NEW DELHI 647S
+""", ref)
+        entries.append((capture, status_from_browser_capture(capture.capture)))
+
+    assert consolidate_browser_statuses(shipment, entries).all_containers_empty_returned is expected
+
+
 def test_build_queue_uses_container_references_before_booking() -> None:
     items = build_queue(
         [

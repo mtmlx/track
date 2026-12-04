@@ -410,16 +410,34 @@ def consolidate_browser_statuses(
         and move.event_state == "actual"
         and move.event_time is not None and move.event_time <= now
         and (same_port(status.destination_port, move.location)
-             or same_delivery_place(status.place_of_delivery, move.location))
+             or same_delivery_place(status.place_of_delivery, move.location)
+             or _verified_return_depot(capture, status, move))
         and any(discharge.name.endswith("(DISC)") and discharge.event_state == "actual"
                 and discharge.event_time is not None and discharge.event_time <= move.event_time
                 and same_port(status.destination_port, discharge.location)
                 for discharge in status.recent_moves)
         for move in status.recent_moves
-    ) for status in statuses)
+    ) for capture, status in entries)
     selected.all_containers_empty_returned = all_empty_returned
     selected.msc_gate_register = _date_only_gate_register(shipment, entries, now.date())
     return selected
+
+
+def _verified_return_depot(capture, status, move):
+    # A return depot is not an ocean port alias. Require the facility on the
+    # same dated MSC row, not merely a nearby city or a name elsewhere on the page.
+    if not (same_port(status.destination_port, "Puerto Barrios, GT")
+            and same_port(move.location, "Puerto Santo Tomas De Castilla, GT")):
+        return False
+    lines = [line.strip() for line in capture.capture.splitlines() if line.strip()]
+    day = move.event_time.strftime("%d/%m/%Y")
+    return any(
+        date == day and same_port(move.location, location)
+        and description == "Empty received at CY" and load_state == "EMPTY"
+        and _canonical_text(facility) == _canonical_text("Consersa STC")
+        for date, location, description, load_state, facility in
+        zip(lines, lines[1:], lines[2:], lines[3:], lines[4:])
+    )
 
 
 def _date_only_gate_register(shipment, entries, today):
