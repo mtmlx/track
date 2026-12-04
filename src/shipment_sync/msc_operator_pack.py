@@ -13,7 +13,7 @@ import stat
 
 from shipment_sync.destination import same_port
 from shipment_sync.models import ShipmentRef
-from shipment_sync.one_write_holds import msc_legal_hold
+from shipment_sync.one_write_holds import legal_case_hold
 from shipment_sync.msc_browser_assisted import (
     MscBrowserCapture,
     consolidate_browser_statuses,
@@ -123,7 +123,7 @@ def build_reviewed_batch(manifest: dict, captures_dir: Path, *, now: datetime | 
             raise ValueError("Batch requires distinct internal ClickUp task IDs")
         tags = item.get("reviewed_tags")
         if (not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags)
-                or msc_legal_hold(tags) or item.get("approved_for_preview") is not True):
+                or legal_case_hold(tags) or item.get("approved_for_preview") is not True):
             raise ValueError("Batch requires an explicit preview approval and reviewed non-legal-hold tags")
         directory = captures_dir / task
         if directory.is_symlink() or not directory.is_dir():

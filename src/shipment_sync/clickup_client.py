@@ -17,6 +17,7 @@ import requests
 from .carriers.common import extract_container_numbers
 from .config import Settings
 from .destination import same_delivery_place, same_port
+from .arrival_fields import destination_arrivals
 from .date_utils import format_display_date, format_port_local_time
 from .container_progress import container_progress, progress_comment
 from .models import (
@@ -28,7 +29,7 @@ from .models import (
     ShipmentWriteResult,
 )
 from .tracking_failures import carrier_name, classify_failure, failure_comment
-from .one_write_holds import write_hold_reason, msc_legal_hold
+from .one_write_holds import legal_case_hold, write_hold_reason
 
 
 class ClickUpWorkloadLimitError(RuntimeError):
@@ -729,7 +730,7 @@ class ClickUpClient:
         return comments
 
     def plan_shipment_update(self, shipment: ShipmentRef, status: ShipmentStatus) -> ShipmentUpdatePlan:
-        if carrier_name(shipment.shipping_line) == 'MSC' and msc_legal_hold(shipment.tags):
+        if legal_case_hold(shipment.tags):
             raise ValueError(write_hold_reason(shipment))
         if carrier_name(shipment.shipping_line) == "Maersk":
             from .carriers.maersk import select_destination_arrival
@@ -1117,7 +1118,7 @@ class ClickUpClient:
         task = response.json()
         if task.get("id") != shipment.task_id:
             raise ValueError("Tracking failure comment task identity mismatch")
-        if carrier_name(shipment.shipping_line) == 'MSC' and msc_legal_hold(_task_tags(task)):
+        if legal_case_hold(_task_tags(task)):
             return False
         def signature(value):
             return json.dumps([value.get('custom_fields'), value.get('status'), _task_tags(value),
@@ -1324,7 +1325,19 @@ def _build_direct_event_field_updates(*, status: ShipmentStatus, settings: Setti
     updates: list[ShipmentFieldWrite] = []
     shipping_line = shipment.shipping_line
 
-    eta_value = _coerce_display_date(status.eta_local_text, status.eta_time)
+    shared_arrivals = getattr(settings, "shared_arrival_fields", False) and carrier_name(shipping_line) in {
+        "ONE", "Maersk", "CMA CGM", "MSC", "Wan Hai",
+    }
+    actual = None
+    if shared_arrivals:
+        forecast, actual = destination_arrivals(shipment, status, datetime.now(timezone.utc))
+        eta_value = (_coerce_display_date(forecast.event_time_local_text, forecast.event_time)
+                     if forecast and not actual else None)
+        if actual and (not shipment.ata_field_id
+                       or shipment.ata_field_id in {settings.cf_eta, settings.cf_discharge_date}):
+            print(f"Arrival write held for task {shipment.task_id}: no distinct ATA/ date field", file=sys.stderr)
+    else:
+        eta_value = _coerce_display_date(status.eta_local_text, status.eta_time)
     if settings.cf_eta and eta_value is not None:
         updates.append(
             ShipmentFieldWrite(
@@ -1336,11 +1349,12 @@ def _build_direct_event_field_updates(*, status: ShipmentStatus, settings: Setti
         )
 
     ordered_moves = _order_moves_ascending(status.recent_moves)
-    if status.raw_source == "msc-browser-assisted:capture" and shipment.ata_field_id:
-        arrival = status.msc_actual_arrival
+    if shipment.ata_field_id and shipment.ata_field_id not in {settings.cf_eta, settings.cf_discharge_date}:
+        arrival = actual if shared_arrivals else (
+            status.msc_actual_arrival if status.raw_source == "msc-browser-assisted:capture" else None)
         if (arrival and arrival.event_state == "actual"
                 and arrival.event_time is not None and arrival.event_time <= datetime.now(timezone.utc)
-                and same_port(status.destination_port, arrival.location)):
+                and (shared_arrivals or same_port(status.destination_port, arrival.location))):
             value = _coerce_display_date(arrival.event_time_local_text, arrival.event_time)
             if value is not None:
                 updates.append(ShipmentFieldWrite(shipment.ata_field_id, value, "date", "ATA"))

@@ -22,8 +22,8 @@ def test_msc_legal_marker_excludes_queue_and_projection(tag, carrier):
         ClickUpClient(_settings()).plan_shipment_update(ref, ShipmentStatus('Test'))
 
 
-def test_legal_marker_does_not_change_other_carrier_policy():
-    assert write_hold_reason(ship(shipping_line='maersk', tags=(MSC_LEGAL_HOLD_TAG,))) is None
+def test_legal_marker_also_applies_to_other_carriers():
+    assert write_hold_reason(ship(shipping_line='maersk', tags=(MSC_LEGAL_HOLD_TAG,)))
     assert write_hold_reason(ship(tags=('ordinary',))) is None
 
 

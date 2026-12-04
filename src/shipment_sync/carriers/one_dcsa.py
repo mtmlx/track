@@ -221,6 +221,11 @@ class OneDcsaClient:
                         + shipment.booking_no.strip() + '&trakNoTpCdParam=B'),
             eta_time=arrival[0] if confirmed and arrival else None,
             eta_local_text=arrival[1]['eventDateTime'] if confirmed and arrival else None,
+            destination_forecast=MovementEvent(
+                name='Transport Arrived (ARRI)', location=shipment.destination_port,
+                event_time=arrival[0], event_time_local_text=arrival[1]['eventDateTime'],
+                event_state='estimated',
+            ) if confirmed and arrival else None,
             origin_departure=_origin_departure(schedule_moves, shipment.destination_port),
             final_vessel_voyage=_destination_sailing_voyage(arrival[1], events) if confirmed and arrival else None,
             destination_port=shipment.destination_port, require_destination_evidence=True,
