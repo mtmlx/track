@@ -90,7 +90,7 @@ def main() -> None:
 
     if import_batch:
         try:
-            captures, failures = read_import_batch(import_batch)
+            captures, failures = read_import_batch(import_batch, apply=args.apply)
             task_ids = [item.task_id for item in [*captures, *failures]]
             # The batch came from the production discovery scope. Resolve that
             # bounded list set first, then read only the reviewed task IDs.

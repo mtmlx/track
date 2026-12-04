@@ -99,7 +99,7 @@ def write_queue(path: Path, items: Iterable[MscBrowserQueueItem]) -> None:
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def read_import_batch(path: Path) -> tuple[list[MscBrowserCapture], list[MscBrowserFailure]]:
+def read_import_batch(path: Path, *, apply: bool = False) -> tuple[list[MscBrowserCapture], list[MscBrowserFailure]]:
     """Load a local MSC browser-review batch without making any external write.
 
     Captures must be copied from the normal public MSC result page. Failures are
@@ -109,6 +109,8 @@ def read_import_batch(path: Path) -> tuple[list[MscBrowserCapture], list[MscBrow
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise ValueError("MSC import batch must be a JSON object")
+    if apply and payload.get("preview_only") is True:
+        raise ValueError("MSC operator preview packages cannot be applied")
 
     captures = [_capture_from_dict(item) for item in _list_value(payload, "captures")]
     failures = [_failure_from_dict(item) for item in _list_value(payload, "failures")]
