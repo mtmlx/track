@@ -153,3 +153,25 @@ def test_release_binds_read_only_archive_to_supported_carrier(monkeypatch):
     result = release.task_request(client, baseline, 'new')
     assert all(not v['name'].startswith('MOVEMENT_ARCHIVE_READ_ONLY')
                for v in result['containerDefinitions'][0]['environment'])
+
+
+@pytest.mark.parametrize('carrier', release.CARRIERS)
+def test_replacement_eta_target_is_cma_only(monkeypatch, carrier):
+    monkeypatch.delenv('TRACK_MOVEMENT_READ_ONLY_LIST_IDS', raising=False)
+    old_eta = {'name': 'CLICKUP_CF_ETA', 'valueFrom': 'previous-eta-config'}
+    token = {'name': 'CLICKUP_API_TOKEN', 'valueFrom': 'keep-token'}
+    baseline = {'family': f'track-trace-{carrier}', 'containerDefinitions': [{
+        'name': 'worker', 'image': 'old', 'environment': [], 'secrets': [old_eta, token],
+    }]}
+    shape = SimpleNamespace(members={'family': None, 'containerDefinitions': None})
+    client = SimpleNamespace(meta=SimpleNamespace(service_model=SimpleNamespace(
+        operation_model=lambda _: SimpleNamespace(input_shape=shape))))
+    container = release.task_request(client, baseline, 'new')['containerDefinitions'][0]
+    env = {entry['name']: entry['value'] for entry in container['environment']}
+    if carrier == 'cma-cgm':
+        assert env['CLICKUP_CF_ETA'] == 'a99e0008-d933-427c-a6b1-da42dd451ebc'
+        assert container['secrets'] == [token]
+    else:
+        assert 'CLICKUP_CF_ETA' not in env
+        assert container['secrets'] == [old_eta, token]
+    assert baseline['containerDefinitions'][0]['secrets'] == [old_eta, token]
