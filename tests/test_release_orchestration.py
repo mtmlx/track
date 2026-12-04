@@ -77,6 +77,23 @@ class Scheduler:
                 self.state[request['Name']]['Description'] = 'operator changed this'
             raise TimeoutError('ambiguous response after applied update')
 
+def test_release_promotes_msc_revision_without_enabling_schedule():
+    name = 'track-trace-msc-every-6h'
+    before = {name: {'Name': name, 'State': 'DISABLED', 'Target': {
+        'Arn': f'arn:aws:ecs:{release.REGION}:{release.ACCOUNT}:cluster/{release.CLUSTER}',
+        'EcsParameters': {'TaskDefinitionArn': 'track-trace-msc:71'},
+    }}}
+    release.validate_schedule_scope('msc', before[name])
+    with pytest.raises(RuntimeError, match='scope/state'):
+        release.validate_schedule_scope('one', before[name])
+    after = copy.deepcopy(before)
+    after[name]['Target']['EcsParameters']['TaskDefinitionArn'] = 'track-trace-msc:72'
+    scheduler = Scheduler(before)
+    release.promote(scheduler, before, after, Mock())
+    assert scheduler.state == after
+    assert scheduler.state[name]['State'] == 'DISABLED'
+
+
 @pytest.fixture
 def snapshots():
     before = {n:{'Name':n,'Target':{'revision':1},'State':'ENABLED','Description':'keep'} for n in ['a','b']}

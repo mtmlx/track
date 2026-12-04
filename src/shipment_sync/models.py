@@ -23,6 +23,7 @@ class ShipmentRef:
     workflow_status_names: tuple[str, ...] | None = None
     master_bl_no: str | None = None
     tags: tuple[str, ...] = ()
+    ata_field_id: str | None = None
 
 
 @dataclass
@@ -52,6 +53,7 @@ class ShipmentStatus:
     all_containers_empty_returned: bool | None = None
     msc_booking_anchored_fallback: bool = False
     msc_gate_register: str | None = None
+    msc_actual_arrival: "MovementEvent | None" = None
     container_movements: list["ContainerMovementRecord"] = field(default_factory=list)
     # Existing provider responses only; excluded from operational field plans.
     movement_evidence: list[dict[str, Any]] = field(default_factory=list)

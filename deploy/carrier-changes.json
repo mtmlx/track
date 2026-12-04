@@ -2,7 +2,7 @@
   "one": {"version": 1, "summary": "Write operational ETA to the replacement ClickUp ETA field"},
   "maersk": {"version": 1, "summary": "Write operational ETA to the replacement ClickUp ETA field"},
   "cma-cgm": {"version": 1, "summary": "Write operational ETA to the replacement ClickUp ETA field"},
-  "msc": {"version": 3, "summary": "Accept verified Consersa STC empty returns after Puerto Barrios discharge in reviewed browser imports"},
+  "msc": {"version": 4, "summary": "Separate estimated and actual arrivals and retain the verified destination voyage in browser imports"},
   "wan-hai": {"version": 1, "summary": "Use the replacement ClickUp operational ETA field for scheduled tracking"},
-  "shared": {"version": 4, "summary": "Refresh superseded Ubuntu Perl security package pins"}
+  "shared": {"version": 5, "summary": "Preserve the disabled MSC schedule during ECS releases"}
 }

@@ -169,6 +169,7 @@ MSC TEST 001E
 
 def test_actual_ocean_arrival_and_discharge_dates_stay_separate():
     ship = shipment(current_task_status="near arrival")
+    ship.ata_field_id = "ata"
     text = capture(events="""21/10/2026
 Long Beach, US
 Import Discharged from Vessel
@@ -180,7 +181,8 @@ MSC TEST 001E
 """)
     plan = client().plan_shipment_update(ship,parsed(ship,text))
     values = {u.label:u.value for u in plan.custom_field_updates}
-    assert values['ETA'].date().isoformat() == "2026-10-20"
+    assert values['ATA'].date().isoformat() == "2026-10-20"
+    assert 'ETA' not in values
     assert values['Discharge date'].date().isoformat() == "2026-10-21"
     assert plan.task_status_update == "at port"
 
