@@ -65,6 +65,11 @@ def task_request(client, baseline, image, family=None):
                            or '86e345fnw' in return_ids.split()):
             raise RuntimeError('Invalid ONE archive return write scope')
         runtime_config['ONE_ARCHIVE_RETURN_WRITE_TASK_IDS'] = return_ids
+    if archive_carrier == 'maersk':
+        arrival_ids = os.environ.get('TRACK_MAERSK_ARCHIVE_ARRIVAL_WRITE_TASK_IDS', '').strip()
+        if arrival_ids and (not movement_lists or not re.fullmatch(r'[a-z0-9]+(?: +[a-z0-9]+)*', arrival_ids)):
+            raise RuntimeError('Invalid Maersk archive arrival write scope')
+        runtime_config['MAERSK_ARCHIVE_ARRIVAL_WRITE_TASK_IDS'] = arrival_ids
     if movement_lists and archive_carrier:
         if not re.fullmatch(r'[0-9]+(?: +[0-9]+)*', movement_lists):
             raise RuntimeError('Invalid read-only archive list scope')
