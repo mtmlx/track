@@ -3,6 +3,6 @@
   "maersk": {"version": 2, "summary": "Advance approved shipments after archived Maersk final-port arrival proof"},
   "cma-cgm": {"version": 1, "summary": "Write operational ETA to the replacement ClickUp ETA field"},
   "msc": {"version": 4, "summary": "Separate estimated and actual arrivals and retain the verified destination voyage in browser imports"},
-  "wan-hai": {"version": 1, "summary": "Use the replacement ClickUp operational ETA field for scheduled tracking"},
+  "wan-hai": {"version": 2, "summary": "Add reviewed local browser date previews and guarded ClickUp writes with separate ETA, ATA and discharge"},
   "shared": {"version": 6, "summary": "Separate port-verified ETA and ATA fields across five carriers without changing discharge mapping"}
 }
