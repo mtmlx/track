@@ -98,6 +98,15 @@ def test_route_preserves_ocean_pod_and_separate_delivery():
     assert all(u.label != "Discharge date" for u in plan.custom_field_updates)
 
 
+def test_fields_only_uses_task_eta_instead_of_global_mapping():
+    ship = shipment(eta_field_id="task-specific-eta")
+    status = parsed(ship, capture())
+    plan = client().plan_shipment_update(ship, status, fields_only=True)
+    assert [u.field_id for u in plan.custom_field_updates if u.label == "ETA"] == ["task-specific-eta"]
+    with pytest.raises(ValueError, match="Missing or ambiguous ClickUp ETA"):
+        client().plan_shipment_update(replace(ship, eta_field_id=None), status, fields_only=True)
+
+
 @pytest.mark.parametrize("days", [1, 2, 4, 5, 10])
 def test_actual_loaded_shipment_catches_up_to_near_arrival(days):
     ship = shipment()
@@ -163,6 +172,12 @@ MSC TEST 001E
 """))
     plan = client().plan_shipment_update(ship, status)
     assert plan.task_status_update == "at port"
+    field_plan = client().plan_shipment_update(ship, status, fields_only=True)
+    assert field_plan.task_status_update is None
+    assert field_plan.status_value == "near arrival"
+    assert field_plan.comment_text is None
+    assert "Discharge date" in {update.label for update in field_plan.custom_field_updates}
+    assert "Shipment status" not in {update.label for update in field_plan.custom_field_updates}
     assert next(u for u in plan.custom_field_updates if u.label == "Discharge date").value.date().isoformat() == "2026-10-20"
     assert all(u.label != "Gate in empty" for u in plan.custom_field_updates)
 

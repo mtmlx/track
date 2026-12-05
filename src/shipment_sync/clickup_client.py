@@ -195,6 +195,7 @@ class ClickUpClient:
                     master_bl_no=_field_text(fields.get(self.settings.cf_master_bl)),
                     tags=_task_tags(task),
                     ata_field_id=_ata_field_id(fields),
+                    eta_field_id=_named_date_field_id(fields, "eta/"),
                     workflow_status_names=self._workflow_status_names(list_id, _task_status_text(task), list_name),
                 )
             )
@@ -272,6 +273,7 @@ class ClickUpClient:
                     master_bl_no=_field_text(fields.get(self.settings.cf_master_bl)),
                     tags=_task_tags(task),
                     ata_field_id=_ata_field_id(fields),
+                    eta_field_id=_named_date_field_id(fields, "eta/"),
                     workflow_status_names=self._workflow_status_names(list_id, _task_status_text(task), list_obj.get("name")),
                     current_field_values={
                         field_id: field_payload.get("value")
@@ -730,7 +732,8 @@ class ClickUpClient:
             comments.append(raw)
         return comments
 
-    def plan_shipment_update(self, shipment: ShipmentRef, status: ShipmentStatus) -> ShipmentUpdatePlan:
+    def plan_shipment_update(self, shipment: ShipmentRef, status: ShipmentStatus, *,
+                             fields_only: bool = False) -> ShipmentUpdatePlan:
         if legal_case_hold(shipment.tags):
             raise ValueError(write_hold_reason(shipment))
         if carrier_name(shipment.shipping_line) == "Maersk":
@@ -789,7 +792,7 @@ class ClickUpClient:
         if container_update is not None:
             candidate_field_updates.append(container_update)
         candidate_field_updates.extend(_build_direct_event_field_updates(
-            status=status, settings=self.settings, shipment=shipment))
+            status=status, settings=self.settings, shipment=shipment, fields_only=fields_only))
         effective_field_values = _effective_field_values(
             shipment.current_field_values,
             candidate_field_updates,
@@ -969,6 +972,16 @@ class ClickUpClient:
         if fallback_note:
             comment_text = (comment_text + '\n\n' if comment_text else '') + fallback_note
 
+        if fields_only:
+            internal_fields = {self.settings.cf_shipment_status, self.settings.cf_track_trace_snapshot,
+                               self.settings.cf_status_last_checked}
+            custom_field_updates = [update for update in custom_field_updates
+                                    if update.field_id not in internal_fields]
+            task_status_update = None
+            comment_text = None
+            status_value = shipment.current_task_status or ''
+            plan_changed = bool(custom_field_updates)
+
         return ShipmentUpdatePlan(
             changed=plan_changed,
             status_value=status_value,
@@ -1032,7 +1045,8 @@ class ClickUpClient:
             raise ValueError('Maersk arrival status readback did not match')
         return True
 
-    def update_shipment_status(self, shipment: ShipmentRef, status: ShipmentStatus) -> ShipmentWriteResult:
+    def update_shipment_status(self, shipment: ShipmentRef, status: ShipmentStatus, *,
+                               fields_only: bool = False) -> ShipmentWriteResult:
         hold = write_hold_reason(shipment)
         if hold:
             raise ValueError(hold)
@@ -1044,10 +1058,11 @@ class ClickUpClient:
                 if current and write_hold_reason(current[0]):
                     raise ValueError(write_hold_reason(current[0]))
                 identity = lambda ref: (ref.shipping_line, ref.booking_no, ref.master_bl_no,
-                    ref.container_no, ref.expected_container_count, ref.destination_port, ref.current_task_status)
+                    ref.container_no, ref.expected_container_count, ref.destination_port, ref.current_task_status,
+                    ref.eta_field_id, ref.ata_field_id)
                 if len(current) != 1 or identity(current[0]) != identity(shipment):
                     raise ValueError('MSC journey mismatch: shipment identity or workflow changed after capture review; obtain a fresh preview')
-            plan = self.plan_shipment_update(shipment, status)
+            plan = self.plan_shipment_update(shipment, status, fields_only=True) if fields_only else self.plan_shipment_update(shipment, status)
             # Some production lists have no snapshot custom field. The saved
             # register fingerprint still prevents identical comments on reruns.
             register = status.msc_gate_register or progress_comment(container_progress(shipment, status))
@@ -1320,8 +1335,12 @@ def _shipment_destination(fields: dict[str, dict[str, Any]]) -> str | None:
 
 
 def _ata_field_id(fields: dict[str, dict[str, Any]]) -> str | None:
+    return _named_date_field_id(fields, "ata/")
+
+
+def _named_date_field_id(fields: dict[str, dict[str, Any]], name: str) -> str | None:
     matches = [key for key, field in fields.items()
-               if field.get("type") == "date" and str(field.get("name", "")).strip().casefold() == "ata/"]
+               if field.get("type") == "date" and str(field.get("name", "")).strip().casefold() == name]
     return matches[0] if len(matches) == 1 else None
 
 
@@ -1347,9 +1366,10 @@ def _expected_container_count(custom_fields: Any) -> int | None:
 
 
 def _build_direct_event_field_updates(*, status: ShipmentStatus, settings: Settings,
-                                      shipment: ShipmentRef) -> list[ShipmentFieldWrite]:
+                                      shipment: ShipmentRef, fields_only: bool = False) -> list[ShipmentFieldWrite]:
     updates: list[ShipmentFieldWrite] = []
     shipping_line = shipment.shipping_line
+    eta_field_id = shipment.eta_field_id if fields_only else settings.cf_eta
 
     shared_arrivals = getattr(settings, "shared_arrival_fields", False) and carrier_name(shipping_line) in {
         "ONE", "Maersk", "CMA CGM", "MSC", "Wan Hai",
@@ -1360,14 +1380,18 @@ def _build_direct_event_field_updates(*, status: ShipmentStatus, settings: Setti
         eta_value = (_coerce_display_date(forecast.event_time_local_text, forecast.event_time)
                      if forecast and not actual else None)
         if actual and (not shipment.ata_field_id
-                       or shipment.ata_field_id in {settings.cf_eta, settings.cf_discharge_date}):
+                       or shipment.ata_field_id in {eta_field_id, settings.cf_discharge_date}):
             print(f"Arrival write held for task {shipment.task_id}: no distinct ATA/ date field", file=sys.stderr)
     else:
         eta_value = _coerce_display_date(status.eta_local_text, status.eta_time)
-    if settings.cf_eta and eta_value is not None:
+    if fields_only and eta_value is not None and (
+        not eta_field_id or eta_field_id in {shipment.ata_field_id, settings.cf_discharge_date}
+    ):
+        raise ValueError("Missing or ambiguous ClickUp ETA/ date field; confirm the operational ETA field")
+    if eta_field_id and eta_value is not None:
         updates.append(
             ShipmentFieldWrite(
-                field_id=settings.cf_eta,
+                field_id=eta_field_id,
                 value=eta_value,
                 field_type="date",
                 label="ETA",
@@ -1375,7 +1399,7 @@ def _build_direct_event_field_updates(*, status: ShipmentStatus, settings: Setti
         )
 
     ordered_moves = _order_moves_ascending(status.recent_moves)
-    if shipment.ata_field_id and shipment.ata_field_id not in {settings.cf_eta, settings.cf_discharge_date}:
+    if shipment.ata_field_id and shipment.ata_field_id not in {eta_field_id, settings.cf_discharge_date}:
         arrival = actual if shared_arrivals else (
             status.msc_actual_arrival if status.raw_source == "msc-browser-assisted:capture" else None)
         if (arrival and arrival.event_state == "actual"

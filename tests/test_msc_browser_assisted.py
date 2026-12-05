@@ -403,10 +403,12 @@ def test_import_batch_continues_after_invalid_capture() -> None:
             self.updated: list[str] = []
             self.failures: list[tuple[str, str]] = []
 
-        def plan_shipment_update(self, shipment, status):
+        def plan_shipment_update(self, shipment, status, *, fields_only):
+            assert fields_only
             return ShipmentUpdatePlan(changed=True, status_value="transito", snapshot_hash="hash")
 
-        def update_shipment_status(self, shipment, status):
+        def update_shipment_status(self, shipment, status, *, fields_only):
+            assert fields_only
             self.updated.append(shipment.task_id)
             return ShipmentWriteResult(changed=True, status_value="transito", snapshot_hash="hash")
 
@@ -452,11 +454,13 @@ def test_import_batch_projects_one_consistent_result_for_all_containers() -> Non
         def __init__(self) -> None:
             self.updated: list[str] = []
 
-        def plan_shipment_update(self, shipment, status):
+        def plan_shipment_update(self, shipment, status, *, fields_only):
+            assert fields_only
             assert status.discovered_containers == ["MSCU1234567", "MSCU7654321"]
             return ShipmentUpdatePlan(changed=True, status_value="transito", snapshot_hash="hash")
 
-        def update_shipment_status(self, shipment, status):
+        def update_shipment_status(self, shipment, status, *, fields_only):
+            assert fields_only
             self.updated.append(shipment.task_id)
             return ShipmentWriteResult(changed=True, status_value="transito", snapshot_hash="hash")
 
@@ -595,9 +599,11 @@ def test_uncertain_write_is_reported_without_retry(tmp_path):
     import requests
     class Client:
         calls = 0
-        def plan_shipment_update(self, shipment, status):
+        def plan_shipment_update(self, shipment, status, *, fields_only):
+            assert fields_only
             return ShipmentUpdatePlan(True, "status", "hash")
-        def update_shipment_status(self, shipment, status):
+        def update_shipment_status(self, shipment, status, *, fields_only):
+            assert fields_only
             self.calls += 1
             raise requests.Timeout('sensitive transport details not logged')
     client = Client()

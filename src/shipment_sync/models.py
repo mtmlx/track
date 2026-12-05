@@ -24,6 +24,7 @@ class ShipmentRef:
     master_bl_no: str | None = None
     tags: tuple[str, ...] = ()
     ata_field_id: str | None = None
+    eta_field_id: str | None = None
 
 
 @dataclass

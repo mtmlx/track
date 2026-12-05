@@ -7,7 +7,7 @@ import pytest
 import requests
 
 from test_one_dcsa import conflict_client, shipment
-from shipment_sync.models import ShipmentRef, ShipmentStatus, ShipmentUpdatePlan, ShipmentWriteResult
+from shipment_sync.models import ShipmentRef, ShipmentStatus, ShipmentUpdatePlan
 from shipment_sync.sync import _run_sync
 from shipment_sync.tracking_failures import carrier_name, classify_failure, failure_comment, source_url
 
@@ -244,10 +244,11 @@ def test_browser_uncertain_write_posts_warning_and_does_not_replay(monkeypatch):
                         lambda text: ShipmentStatus('transito'))
     monkeypatch.setattr('shipment_sync.msc_browser_assisted_main.consolidate_browser_statuses',
                         lambda ref, entries: entries[0][1])
-    monkeypatch.setattr(client, 'plan_shipment_update', lambda *args:
+    monkeypatch.setattr(client, 'plan_shipment_update', lambda *args, fields_only:
                         ShipmentUpdatePlan(True,'transito','hash'))
     calls=[]
-    def write(*args):
+    def write(*args, fields_only):
+        assert fields_only
         calls.append(1)
         raise requests.Timeout('ambiguous write')
     monkeypatch.setattr(client, 'update_shipment_status', write)
@@ -308,7 +309,9 @@ def test_browser_projection_error_is_retained_in_private_report(monkeypatch,tmp_
     ref=shipment(); ref.shipping_line='msc'; task['custom_fields'][2]['value']='msc'
     monkeypatch.setattr('shipment_sync.msc_browser_assisted_main.status_from_browser_capture',lambda text:ShipmentStatus('transito'))
     monkeypatch.setattr('shipment_sync.msc_browser_assisted_main.consolidate_browser_statuses',lambda ref,entries:entries[0][1])
-    def invalid_plan(*args): raise ValueError('private projection diagnostic')
+    def invalid_plan(*args, fields_only):
+        assert fields_only
+        raise ValueError('private projection diagnostic')
     monkeypatch.setattr(client,'plan_shipment_update',invalid_plan)
     path=tmp_path/'private.jsonl'
     _import_batch(client,[ref],[MscBrowserCapture(ref.task_id,'capture')],[],apply=True,report_path=path)
@@ -319,24 +322,18 @@ def test_browser_projection_error_is_retained_in_private_report(monkeypatch,tmp_
     assert 'private projection diagnostic' not in posts[0]['comment'][0]['text']
 
 
-def test_accepted_capture_plus_failed_reference_is_not_an_uncertain_write(monkeypatch):
+def test_capture_plus_failed_reference_holds_writes_and_notifies(monkeypatch):
     from shipment_sync.msc_browser_assisted import MscBrowserCapture,MscBrowserFailure
     from shipment_sync.msc_browser_assisted_main import _import_batch
     client,task,_,posts,_=conflict_client(monkeypatch)
     ref=shipment(); ref.shipping_line='msc'; task['custom_fields'][2]['value']='msc'
-    monkeypatch.setattr('shipment_sync.msc_browser_assisted_main.status_from_browser_capture',lambda text:ShipmentStatus('transito'))
-    monkeypatch.setattr('shipment_sync.msc_browser_assisted_main.consolidate_browser_statuses',lambda ref,entries:entries[0][1])
-    monkeypatch.setattr(client,'plan_shipment_update',lambda *args:ShipmentUpdatePlan(True,'transito','hash'))
-    def accepted(*args):
-        task['custom_fields'].append({'id':client.settings.cf_status_last_checked,
-            'value':str(int(datetime.now(timezone.utc).timestamp()*1000))})
-        return ShipmentWriteResult(True,'transito','hash')
-    monkeypatch.setattr(client,'update_shipment_status',accepted)
+    def unexpected(*args, **kwargs):
+        pytest.fail('Conflicting batch must not plan or apply shipment writes')
+    monkeypatch.setattr(client,'plan_shipment_update',unexpected)
+    monkeypatch.setattr(client,'update_shipment_status',unexpected)
     _import_batch(client,[ref],[MscBrowserCapture(ref.task_id,'capture')],
         [MscBrowserFailure(ref.task_id,'MSCU1234567','no result')],apply=True)
     assert len(posts)==1
     text=posts[0]['comment'][0]['text']
-    assert 'partial_browser_batch' in text and 'Reference checked: MSCU1234567' in text
-    assert 'not evidence that an accepted ClickUp write failed' in text
+    assert 'failure stage: lookup' in text and 'Reference checked: MSCU1234567' in text
     assert 'Write outcome is uncertain' not in text
-    assert 'did not write shipment fields' not in text
