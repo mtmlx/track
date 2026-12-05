@@ -34,6 +34,8 @@ jobs:
           python -m unittest discover -s tests -p test_cloudwatch_iam_guard.py -v
       - name: Validate maritime discovery scope and cache invalidation
         run: PYTHONPATH=src python -m pytest tests/test_clickup_carrier_prefilter.py -q
+      - name: Validate reviewed Wan Hai date writeback
+        run: PYTHONPATH=src python -m pytest tests/test_wan_hai_field_batch.py -q
       - name: Validate Maersk ocean ETD excludes inland transport
         run: PYTHONPATH=src python -m pytest tests/test_maersk_origin_etd.py tests/test_origin_etd.py -q
       - name: Validate ONE forecasts, rebooking and actual departure guards
