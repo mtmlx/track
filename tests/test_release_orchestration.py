@@ -132,7 +132,8 @@ def test_preexisting_drift_stops_before_write(snapshots):
     assert c.state['b'] == before['b']
 
 
-def test_task_release_versions_maritime_scope_without_changing_credentials():
+def test_task_release_versions_maritime_scope_without_changing_credentials(monkeypatch):
+    monkeypatch.delenv('TRACK_MAERSK_ARCHIVE_ARRIVAL_WRITE_TASK_IDS', raising=False)
     baseline = {'family':'track-trace-maersk', 'containerDefinitions':[{
         'name':'worker', 'image':'old',
         'environment':[{'name':'SHIPMENT_ALLOWED_LINES','value':'maersk'}],
@@ -149,6 +150,7 @@ def test_task_release_versions_maritime_scope_without_changing_credentials():
         {'name':'SHIPMENT_ALLOWED_LINES','value':'maersk'},
         {'name':'CLICKUP_DISCOVERY_LIST_NAME_INCLUDE','value':'shipment,maritimo'},
         {'name':'CLICKUP_CF_ETA','value':'a99e0008-d933-427c-a6b1-da42dd451ebc'},
+        {'name':'MAERSK_ARCHIVE_ARRIVAL_WRITE_TASK_IDS','value':''},
     ]
     assert container['secrets'] == [{'name':'CLICKUP_API_TOKEN','valueFrom':'keep-token'}]
     assert baseline == before
@@ -167,6 +169,14 @@ def test_release_binds_read_only_archive_to_supported_carrier(monkeypatch):
     env = {v['name']: v['value'] for v in result['containerDefinitions'][0]['environment']}
     assert env['MOVEMENT_ARCHIVE_READ_ONLY_LIST_IDS'] == '1000'
     assert env['MOVEMENT_ARCHIVE_SCHEDULED_CARRIER'] == 'one'
+    monkeypatch.setenv('TRACK_MAERSK_ARCHIVE_ARRIVAL_WRITE_TASK_IDS', 'test1')
+    baseline['family'] = 'track-trace-maersk'
+    maersk = release.task_request(client, baseline, 'new')['containerDefinitions'][0]['environment']
+    assert {'name': 'MAERSK_ARCHIVE_ARRIVAL_WRITE_TASK_IDS', 'value': 'test1'} in maersk
+    monkeypatch.delenv('TRACK_MOVEMENT_READ_ONLY_LIST_IDS')
+    with pytest.raises(RuntimeError, match='Invalid Maersk archive arrival write scope'):
+        release.task_request(client, baseline, 'new')
+    monkeypatch.setenv('TRACK_MOVEMENT_READ_ONLY_LIST_IDS', '1000')
     baseline['family'] = 'track-trace-wan-hai'
     result = release.task_request(client, baseline, 'new')
     assert all(not v['name'].startswith('MOVEMENT_ARCHIVE_READ_ONLY')

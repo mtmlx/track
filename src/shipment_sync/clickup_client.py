@@ -18,6 +18,7 @@ from .carriers.common import extract_container_numbers
 from .config import Settings
 from .destination import same_delivery_place, same_port
 from .arrival_fields import destination_arrivals
+from .archived_maersk_arrival import has_verified_arrival
 from .date_utils import format_display_date, format_port_local_time
 from .container_progress import container_progress, progress_comment
 from .models import (
@@ -1004,6 +1005,31 @@ class ClickUpClient:
         if not plan.task_status_update or plan.task_status_update != steps.get('empty_returned'):
             return False
         self._set_task_status(current.task_id, plan.task_status_update)
+        return True
+
+    def record_archived_maersk_arrival(self, shipment: ShipmentRef, status: ShipmentStatus) -> bool:
+        """Advance an explicitly approved shipment after a verified carrier arrival."""
+        allowed = os.getenv('MAERSK_ARCHIVE_ARRIVAL_WRITE_TASK_IDS', '').split()
+        if shipment.task_id not in allowed or write_hold_reason(shipment) or not has_verified_arrival(shipment, status):
+            return False
+
+        def identity(ref):
+            return (ref.task_id, ref.list_id, ref.shipping_line, ref.booking_no, ref.master_bl_no,
+                    ref.container_no, ref.expected_container_count, ref.destination_port)
+
+        matches = self.get_shipments_by_task_ids([shipment.task_id], allowed_list_ids={shipment.list_id})
+        if len(matches) != 1 or identity(matches[0]) != identity(shipment) or write_hold_reason(matches[0]):
+            return False
+        current = matches[0]
+        steps = _workflow_status_by_step(self.settings, current)
+        target = steps.get('arrived_port')
+        if not target or _workflow_step_for_status(steps, current.current_task_status or '') not in {'in_transit', 'arriving'}:
+            return False
+        self._set_task_status(current.task_id, target)
+        saved = self.get_shipments_by_task_ids([shipment.task_id], allowed_list_ids={shipment.list_id})
+        if (len(saved) != 1 or identity(saved[0]) != identity(current)
+                or _workflow_step_for_status(steps, saved[0].current_task_status or '') != 'arrived_port'):
+            raise ValueError('Maersk arrival status readback did not match')
         return True
 
     def update_shipment_status(self, shipment: ShipmentRef, status: ShipmentStatus) -> ShipmentWriteResult:

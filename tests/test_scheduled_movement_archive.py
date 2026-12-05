@@ -81,5 +81,35 @@ def test_read_only_list_stays_out_of_sync_when_archive_unavailable(monkeypatch):
     main.main()
 
     archive.assert_called_once_with(client.get_shipments_by_task_ids, {'1000'}, 'one', ('closed',),
-                                    return_writer=client.close_archived_one_return)
+                                    return_writer=client.close_archived_one_return,
+                                    arrival_writer=client.record_archived_maersk_arrival)
     sync.assert_called_once_with(client, shipments=[other])
+
+
+@pytest.mark.parametrize('scope,state,expected', [
+    ('', 'ARCHIVED', False),
+    ('another-task', 'ARCHIVED', False),
+    ('task1', 'ARCHIVED_READ_GAP', False),
+    ('task1', 'ARCHIVED', True),
+    ('task1', 'ALREADY_ARCHIVED', True),
+])
+def test_maersk_arrival_write_requires_approved_task_and_archived_proof(monkeypatch, scope, state, expected):
+    ship = ShipmentRef('task1', 'Test', 'Maersk', 'BOOK', 'ABCD1234567', '1000')
+    publisher = Mock()
+    publisher.catalog.return_value = {'tasks': {'task1': {'binding': {
+        'list_id': '1000', 'carrier': 'Maersk', 'container_bookings': {'ABCD1234567': 'BOOK'},
+    }}}}
+    publisher.wants_complete_maersk.return_value = False
+    publisher.publish.return_value = {'state': state}
+    status = ShipmentStatus('arrived', movement_evidence=[{}])
+    monkeypatch.setenv('MAERSK_ARCHIVE_ARRIVAL_WRITE_TASK_IDS', scope)
+    monkeypatch.setattr(scheduled.MovementArchivePublisher, 'from_env', lambda: publisher)
+    monkeypatch.setattr(scheduled, 'build_carrier_registry', lambda: {'Maersk': 'adapter'})
+    monkeypatch.setattr(scheduled, '_fetch_carrier_status', lambda adapter, shipment: status)
+    writer = Mock(return_value=True)
+    scheduled.publish_read_only(lambda *args, **kwargs: [ship], {'1000'}, 'maersk', ('closed',),
+                                arrival_writer=writer)
+    if expected:
+        writer.assert_called_once_with(ship, status)
+    else:
+        writer.assert_not_called()

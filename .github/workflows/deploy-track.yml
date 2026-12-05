@@ -25,7 +25,7 @@ jobs:
       - name: Validate carrier version manifest
         run: PYTHONPATH=deploy/aws-ecs/release python -c 'from release import manifest_changes; manifest_changes()'
       - name: Verify read-only carrier movement publication
-        run: PYTHONPATH=src python -m pytest tests/test_movement_archive.py tests/test_scheduled_movement_archive.py -q
+        run: PYTHONPATH=src python -m pytest tests/test_movement_archive.py tests/test_scheduled_movement_archive.py tests/test_archived_maersk_arrival.py -q
       - name: Validate per-container timestamps and completion counters
         run: PYTHONPATH=src python -m pytest tests/test_container_progress.py tests/test_wan_hai_reviewed.py -q
       - name: Preserve reviewed CloudWatch group and stream permissions
@@ -72,6 +72,7 @@ jobs:
           RELEASE_SHA: ${{ github.sha }}
           RELEASE_GITHUB_TOKEN: ${{ github.token }}
           TRACK_MOVEMENT_READ_ONLY_LIST_IDS: ${{ secrets.TRACK_MOVEMENT_READ_ONLY_LIST_IDS }}
+          TRACK_MAERSK_ARCHIVE_ARRIVAL_WRITE_TASK_IDS: ${{ vars.TRACK_MAERSK_ARCHIVE_ARRIVAL_WRITE_TASK_IDS }}
           TRACK_ONE_ARCHIVE_RETURN_WRITE_TASK_IDS: ${{ vars.TRACK_ONE_ARCHIVE_RETURN_WRITE_TASK_IDS }}
       - name: Preserve release evidence
         if: always()

@@ -71,7 +71,8 @@ def main() -> None:
                 try:
                     publish_read_only(client.get_shipments_by_task_ids, read_only_lists, carrier,
                                       settings.shipment_terminal_statuses,
-                                      return_writer=client.close_archived_one_return)
+                                      return_writer=client.close_archived_one_return,
+                                      arrival_writer=client.record_archived_maersk_arrival)
                 except Exception as exc:
                     print(f"Scheduled movement archive unavailable ({type(exc).__name__}).", file=sys.stderr)
         stats = run_sync(client, shipments=shipments)
