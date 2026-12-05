@@ -98,6 +98,15 @@ def test_route_preserves_ocean_pod_and_separate_delivery():
     assert all(u.label != "Discharge date" for u in plan.custom_field_updates)
 
 
+def test_fields_only_uses_task_eta_instead_of_global_mapping():
+    ship = shipment(eta_field_id="task-specific-eta")
+    status = parsed(ship, capture())
+    plan = client().plan_shipment_update(ship, status, fields_only=True)
+    assert [u.field_id for u in plan.custom_field_updates if u.label == "ETA"] == ["task-specific-eta"]
+    with pytest.raises(ValueError, match="Missing or ambiguous ClickUp ETA"):
+        client().plan_shipment_update(replace(ship, eta_field_id=None), status, fields_only=True)
+
+
 @pytest.mark.parametrize("days", [1, 2, 4, 5, 10])
 def test_actual_loaded_shipment_catches_up_to_near_arrival(days):
     ship = shipment()
