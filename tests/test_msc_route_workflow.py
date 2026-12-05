@@ -163,6 +163,12 @@ MSC TEST 001E
 """))
     plan = client().plan_shipment_update(ship, status)
     assert plan.task_status_update == "at port"
+    field_plan = client().plan_shipment_update(ship, status, fields_only=True)
+    assert field_plan.task_status_update is None
+    assert field_plan.status_value == "near arrival"
+    assert field_plan.comment_text is None
+    assert "Discharge date" in {update.label for update in field_plan.custom_field_updates}
+    assert "Shipment status" not in {update.label for update in field_plan.custom_field_updates}
     assert next(u for u in plan.custom_field_updates if u.label == "Discharge date").value.date().isoformat() == "2026-10-20"
     assert all(u.label != "Gate in empty" for u in plan.custom_field_updates)
 

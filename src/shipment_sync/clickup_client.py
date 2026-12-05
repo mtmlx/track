@@ -730,7 +730,8 @@ class ClickUpClient:
             comments.append(raw)
         return comments
 
-    def plan_shipment_update(self, shipment: ShipmentRef, status: ShipmentStatus) -> ShipmentUpdatePlan:
+    def plan_shipment_update(self, shipment: ShipmentRef, status: ShipmentStatus, *,
+                             fields_only: bool = False) -> ShipmentUpdatePlan:
         if legal_case_hold(shipment.tags):
             raise ValueError(write_hold_reason(shipment))
         if carrier_name(shipment.shipping_line) == "Maersk":
@@ -969,6 +970,16 @@ class ClickUpClient:
         if fallback_note:
             comment_text = (comment_text + '\n\n' if comment_text else '') + fallback_note
 
+        if fields_only:
+            internal_fields = {self.settings.cf_shipment_status, self.settings.cf_track_trace_snapshot,
+                               self.settings.cf_status_last_checked}
+            custom_field_updates = [update for update in custom_field_updates
+                                    if update.field_id not in internal_fields]
+            task_status_update = None
+            comment_text = None
+            status_value = shipment.current_task_status or ''
+            plan_changed = bool(custom_field_updates)
+
         return ShipmentUpdatePlan(
             changed=plan_changed,
             status_value=status_value,
@@ -1032,7 +1043,8 @@ class ClickUpClient:
             raise ValueError('Maersk arrival status readback did not match')
         return True
 
-    def update_shipment_status(self, shipment: ShipmentRef, status: ShipmentStatus) -> ShipmentWriteResult:
+    def update_shipment_status(self, shipment: ShipmentRef, status: ShipmentStatus, *,
+                               fields_only: bool = False) -> ShipmentWriteResult:
         hold = write_hold_reason(shipment)
         if hold:
             raise ValueError(hold)
@@ -1047,7 +1059,7 @@ class ClickUpClient:
                     ref.container_no, ref.expected_container_count, ref.destination_port, ref.current_task_status)
                 if len(current) != 1 or identity(current[0]) != identity(shipment):
                     raise ValueError('MSC journey mismatch: shipment identity or workflow changed after capture review; obtain a fresh preview')
-            plan = self.plan_shipment_update(shipment, status)
+            plan = self.plan_shipment_update(shipment, status, fields_only=True) if fields_only else self.plan_shipment_update(shipment, status)
             # Some production lists have no snapshot custom field. The saved
             # register fingerprint still prevents identical comments on reruns.
             register = status.msc_gate_register or progress_comment(container_progress(shipment, status))

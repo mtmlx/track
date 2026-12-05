@@ -120,7 +120,7 @@ def main() -> None:
     status = consolidate_browser_statuses(
         msc_shipments[0], [(capture, status_from_browser_capture(capture_text))]
     )
-    plan = client.plan_shipment_update(msc_shipments[0], status)
+    plan = client.plan_shipment_update(msc_shipments[0], status, fields_only=True)
     _print_preview_plan(msc_shipments[0], plan)
     print("No ClickUp write was made.")
 
@@ -155,13 +155,17 @@ def _import_batch(client: ClickUpClient, shipments, captures, failures, *, apply
     updated = 0
     unchanged = 0
     failure_comments = 0
-    written_ids = set()
     captures_by_task: dict[str, list] = {}
+    failed_task_ids = {item.task_id for item in failures}
     for item in captures:
         captures_by_task.setdefault(item.task_id, []).append(item)
 
     for task_id, task_captures in captures_by_task.items():
         if task_id not in shipments_by_id:
+            continue
+        if task_id in failed_task_ids:
+            _record_outcome(report_path, task_id, "held_for_incomplete_browser_evidence")
+            print(terminal_safe_text(f"MSC task={task_id}: field changes held; unresolved lookup failure in batch"))
             continue
         shipment = shipments_by_id[task_id]
         evidence_hash = hashlib.sha256(json.dumps([item.capture for item in task_captures]).encode()).hexdigest()
@@ -185,7 +189,7 @@ def _import_batch(client: ClickUpClient, shipments, captures, failures, *, apply
                     print(terminal_safe_text(f"MSC task={task_id}: diagnostic delivery uncertain"))
             continue
         try:
-            plan = client.plan_shipment_update(shipment, status)
+            plan = client.plan_shipment_update(shipment, status, fields_only=True)
         except Exception as exc:
             _record_outcome(report_path, task_id, 'projection_rejected', evidence_hash=evidence_hash,
                             reason=str(exc), exception_type=type(exc).__name__)
@@ -197,7 +201,7 @@ def _import_batch(client: ClickUpClient, shipments, captures, failures, *, apply
         if apply:
             _record_outcome(report_path, task_id, "write_started", evidence_hash=evidence_hash)
             try:
-                result = client.update_shipment_status(shipment, status)
+                result = client.update_shipment_status(shipment, status, fields_only=True)
             except Exception as exc:
                 phase = getattr(exc, 'shipment_sync_phase', 'writeback')
                 if phase != 'projection':
@@ -209,7 +213,6 @@ def _import_batch(client: ClickUpClient, shipments, captures, failures, *, apply
                 print(terminal_safe_text(f'MSC task={task_id}: {phase} failed: {type(exc).__name__}: {exc}; review before retrying'))
                 failure_comments += int(_notify_tracking_failure(client, shipment, str(exc), phase=phase, method='browser capture/import'))
                 continue
-            written_ids.add(task_id)
             _record_outcome(report_path, task_id, "write_accepted", evidence_hash=evidence_hash, changed=result.changed)
             if result.changed:
                 updated += 1
@@ -231,10 +234,7 @@ def _import_batch(client: ClickUpClient, shipments, captures, failures, *, apply
         _record_outcome(report_path, item.task_id, "carrier_failure", reference=item.reference)
         if apply:
             try:
-                if item.task_id in written_ids:
-                    failure_comments += int(_notify_tracking_failure(client, shipment, item.error,
-                        phase='partial_browser_batch', method='browser capture/import', reference=item.reference))
-                elif client.report_msc_tracking_failure(shipment, reference=item.reference, error=item.error):
+                if client.report_msc_tracking_failure(shipment, reference=item.reference, error=item.error):
                     failure_comments += 1
             except Exception:
                 _record_outcome(report_path, item.task_id, "diagnostic_uncertain")
