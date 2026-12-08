@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -13,7 +14,8 @@ def test_departure_uses_actual_origin_and_preserves_forecast_after_loading():
 
     def move(name, state, day, port="CNCKG", mode="VESSEL"):
         return MovementEvent(name=name, location_code=port, transport_mode=mode, event_state=state,
-                             event_time=datetime(2026, 12, day, tzinfo=timezone.utc))
+                             event_time=datetime(2026, 12, day, tzinfo=timezone.utc),
+                             event_occurrence_time=datetime(2026, 12, day, tzinfo=timezone.utc))
 
     forecast = move("Transport Departed (DEPA)", "estimated", 10)
     load = move("Container Loaded (LOAD)", "actual", 2)
@@ -23,6 +25,7 @@ def test_departure_uses_actual_origin_and_preserves_forecast_after_loading():
     assert [f.field_id for f in _maersk_origin_dates(shipment, [forecast], settings, now)] == ["etd"]
     assert _maersk_origin_dates(shipment, [load, wrong_port, truck, forecast], settings, now) == []
     assert [f.field_id for f in _maersk_origin_dates(shipment, [load, actual, forecast], settings, now)] == ["atd"]
+    assert _maersk_origin_dates(shipment, [replace(actual, event_occurrence_time=None), forecast], settings, now) == []
 
 
 def test_actual_arrival_alias_excludes_eta_and_discharge_and_rejects_ambiguity():

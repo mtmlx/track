@@ -10,7 +10,7 @@ from test_track_trace_mapping import _settings
 def movement(code, timestamp, port, mode=None):
     return MovementEvent(name=f"Movement ({code})", event_time=datetime.fromisoformat(timestamp),
         event_time_local_text=timestamp, event_state="actual", location_code=port,
-        location=port, transport_mode=mode)
+        location=port, transport_mode=mode, event_occurrence_time=datetime.fromisoformat(timestamp))
 
 
 def plan(moves, carrier="maersk", origin="MXZLO"):

@@ -1367,17 +1367,19 @@ def _maersk_origin_dates(shipment, moves, settings, now):
     ]
     actual = [move for move in origin_moves if move.event_state == "actual"
               and move.event_time is not None and move.event_time <= now]
-    departures = [move for move in actual if _event_code_from_move(move) == "DEPA"]
+    actual_departures = [move for move in actual if _event_code_from_move(move) == "DEPA"]
+    departures = [move for move in actual_departures
+                  if move.event_occurrence_time is not None and move.event_occurrence_time <= now]
     if departures:
         target = shipment.atd_field_id
         if target and target not in {settings.cf_etd, settings.cf_eta, settings.cf_discharge_date,
                                      shipment.eta_field_id, shipment.ata_field_id}:
-            move = min(departures, key=lambda item: item.event_time)
-            value = _coerce_display_date(move.event_time_local_text, move.event_time)
+            move = min(departures, key=lambda item: item.event_occurrence_time)
+            value = _coerce_display_date(move.event_time_local_text, move.event_occurrence_time)
             if value:
                 return [ShipmentFieldWrite(target, value, "date", "ATD")]
         return []
-    if any(_event_code_from_move(move) == "LOAD" for move in actual):
+    if actual_departures or any(_event_code_from_move(move) == "LOAD" for move in actual):
         return []
     if shipment.atd_field_id and shipment.current_field_values.get(shipment.atd_field_id):
         return []
