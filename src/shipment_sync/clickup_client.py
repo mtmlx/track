@@ -1353,10 +1353,17 @@ def _origin_port(fields):
 
 
 def _maersk_origin_dates(shipment, moves, settings, now):
+    origin_code = (shipment.origin_port or "").strip().upper()
+
+    def at_origin(move):
+        code = (move.location_code or "").strip().upper()
+        return (bool(re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}", origin_code)) and origin_code == code
+                or same_port(shipment.origin_port, move.location_code or move.location))
+
     origin_moves = [
         move for move in moves
-        if (move.transport_mode or "").strip().upper() == "VESSEL"
-        and same_port(shipment.origin_port, move.location_code or move.location)
+        if (move.transport_mode or "").strip().upper() in {"VESSEL", "BARGE"}
+        and at_origin(move)
     ]
     actual = [move for move in origin_moves if move.event_state == "actual"
               and move.event_time is not None and move.event_time <= now]

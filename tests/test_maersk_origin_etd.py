@@ -13,9 +13,10 @@ def movement(code, timestamp, port, mode=None):
         location=port, transport_mode=mode)
 
 
-def plan(moves, carrier="maersk"):
+def plan(moves, carrier="maersk", origin="MXZLO"):
     shipment = ShipmentRef("86e1qk2x1", "MTMLXGT-26408", carrier, "276508515", "TRHU8425865", "list",
-        current_task_status="tránsito", destination_port="GTPRQ")
+        current_task_status="tránsito", destination_port="GTPRQ",
+        origin_port=origin, atd_field_id="atd-field")
     status = ShipmentStatus("Tracking", recent_moves=moves,
         eta_time=datetime(2026, 11, 1, 22, tzinfo=timezone.utc), destination_port="GTPRQ")
     return ClickUpClient(_settings()).plan_shipment_update(shipment, status)
@@ -34,18 +35,20 @@ def test_inland_departure_after_loading_cannot_infer_barge_or_replace_ocean_etd(
     ]
     for _ in range(2):
         writes = {w.field_id:w.value for w in plan(moves, carrier).custom_field_updates}
-        assert writes["etd-field"].date().isoformat() == "2026-10-08"
+        assert writes["atd-field"].date().isoformat() == "2026-10-08"
+        assert "etd-field" not in writes
 
 
-def test_actual_origin_barge_etd_is_preserved():
+def test_barge_load_without_origin_departure_preserves_stored_dates():
     moves = [
         movement("GTIN", "2026-06-21T12:00:00+08:00", "CNHFE"),
         movement("LOAD", "2026-06-22T12:00:00+08:00", "CNHFE", "BARGE"),
         movement("DISC", "2026-06-28T12:00:00+08:00", "CNSHA", "BARGE"),
         movement("DEPA", "2026-07-01T12:00:00+08:00", "CNSHA", "VESSEL"),
     ]
-    writes = {w.field_id:w.value for w in plan(moves).custom_field_updates}
-    assert writes["etd-field"].date().isoformat() == "2026-06-22"
+    writes = {w.field_id:w.value for w in plan(moves, origin="CNHFE").custom_field_updates}
+    assert "etd-field" not in writes
+    assert "atd-field" not in writes
 
 
 def test_inland_only_evidence_does_not_write_ocean_etd_but_preserves_gate_fields():

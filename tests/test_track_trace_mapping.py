@@ -115,8 +115,8 @@ def test_plan_shipment_update_maps_origin_and_destination_events_to_fields() -> 
     updates = {update.label: update for update in plan.custom_field_updates}
     assert updates["ETA"].field_id == "eta-field"
     assert updates["ETA"].value.date().isoformat() == "2026-03-25"
-    assert updates["ETD"].field_id == "etd-field"
-    assert updates["ETD"].value.date().isoformat() == "2026-02-10"
+    assert "ETD" not in updates
+    assert "ATD" not in updates
     assert updates["Discharge date"].field_id == "disc-field"
     assert updates["Discharge date"].value.date().isoformat() == "2026-03-22"
     assert updates["Gate-in full"].field_id == "gtin-full-field"
@@ -1257,7 +1257,7 @@ def test_plan_shipment_update_skips_destination_events_until_discharge_exists() 
     updates = {update.label: update for update in plan.custom_field_updates}
     assert "Gate-in full" in updates
     assert "Gate out empty" in updates
-    assert "ETD" in updates
+    assert "ETD" not in updates
     assert "Discharge date" not in updates
     assert "Gate out delivery" not in updates
     assert "Gate in empty" not in updates
@@ -1305,7 +1305,7 @@ def test_plan_shipment_update_skips_estimated_destination_dates() -> None:
     plan = client.plan_shipment_update(shipment, status)
 
     updates = {update.label: update for update in plan.custom_field_updates}
-    assert "ETD" in updates
+    assert "ETD" not in updates
     assert "Discharge date" not in updates
     assert "Gate out delivery" not in updates
     assert "Gate in empty" not in updates
@@ -1602,7 +1602,7 @@ def test_plan_shipment_update_falls_back_to_first_departure_when_origin_ready_ev
     assert updates["ETD"].value.date().isoformat() == "2026-03-28"
 
 
-def test_plan_shipment_update_uses_first_departure_after_gate_in_for_etd() -> None:
+def test_maersk_gate_in_does_not_identify_authoritative_origin_for_etd() -> None:
     client = ClickUpClient(_settings())
     shipment = ShipmentRef(
         task_id="task-5b",
@@ -1652,7 +1652,7 @@ def test_plan_shipment_update_uses_first_departure_after_gate_in_for_etd() -> No
     plan = client.plan_shipment_update(shipment, status)
 
     updates = {update.label: update for update in plan.custom_field_updates}
-    assert updates["ETD"].value.date().isoformat() == "2026-07-03"
+    assert "ETD" not in updates
 
 
 def test_plan_shipment_update_uses_first_origin_departure_cluster_for_etd() -> None:
