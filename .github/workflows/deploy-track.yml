@@ -37,7 +37,7 @@ jobs:
       - name: Validate reviewed Wan Hai date writeback
         run: PYTHONPATH=src python -m pytest tests/test_wan_hai_field_batch.py -q
       - name: Validate Maersk ocean ETD excludes inland transport
-        run: PYTHONPATH=src python -m pytest tests/test_maersk_origin_etd.py tests/test_origin_etd.py -q
+        run: PYTHONPATH=src python -m pytest tests/test_maersk_origin_etd.py tests/test_verified_maersk_departure.py tests/test_origin_etd.py -q
       - name: Validate ONE forecasts, rebooking and actual departure guards
         run: PYTHONPATH=src python -m pytest tests/test_one_rebooking.py tests/test_one_inventory_recovery.py tests/test_one_departure_notice.py -q
       - name: Validate CMA container coverage and DCSA event evidence
@@ -74,6 +74,7 @@ jobs:
           RELEASE_SHA: ${{ github.sha }}
           RELEASE_GITHUB_TOKEN: ${{ github.token }}
           TRACK_MOVEMENT_READ_ONLY_LIST_IDS: ${{ secrets.TRACK_MOVEMENT_READ_ONLY_LIST_IDS }}
+          TRACK_MOVEMENT_RESTORE_WRITE_LIST_IDS: ${{ vars.TRACK_MOVEMENT_RESTORE_WRITE_LIST_IDS }}
           TRACK_MAERSK_ARCHIVE_ARRIVAL_WRITE_TASK_IDS: ${{ vars.TRACK_MAERSK_ARCHIVE_ARRIVAL_WRITE_TASK_IDS }}
           TRACK_ONE_ARCHIVE_RETURN_WRITE_TASK_IDS: ${{ vars.TRACK_ONE_ARCHIVE_RETURN_WRITE_TASK_IDS }}
       - name: Preserve release evidence

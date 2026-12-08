@@ -11,6 +11,10 @@ def _normalize(value: str) -> str:
 
 
 _ALIASES = {
+    "cnckg": "chongqing cn",
+    "chongqing china": "chongqing cn",
+    "cnnbo": "ningbo cn",
+    "ningbo china": "ningbo cn",
     "ustpa": "tampa us",
     "tampa": "tampa us",
     "tampa fl": "tampa us",

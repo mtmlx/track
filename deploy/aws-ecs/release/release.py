@@ -59,6 +59,15 @@ def task_request(client, baseline, image, family=None):
     runtime_config = RUNTIME_CONFIG.copy()
     movement_lists = os.environ.get('TRACK_MOVEMENT_READ_ONLY_LIST_IDS', '').strip()
     archive_carrier = ARCHIVE_CARRIERS.get(baseline['family'])
+    restored_lists = os.environ.get('TRACK_MOVEMENT_RESTORE_WRITE_LIST_IDS', '').split()
+    if archive_carrier and restored_lists:
+        current_lists = movement_lists.split()
+        if (any(not re.fullmatch(r'[0-9]+', value) for value in current_lists + restored_lists)
+                or not set(restored_lists).issubset(current_lists)):
+            raise RuntimeError('Write restoration must name explicit configured read-only lists')
+        remaining = ' '.join(value for value in current_lists if value not in restored_lists)
+        runtime_config.update(MOVEMENT_ARCHIVE_READ_ONLY_LIST_IDS=remaining,
+                              MOVEMENT_ARCHIVE_SCHEDULED_CARRIER=archive_carrier if remaining else '')
     if archive_carrier == 'one':
         return_ids = os.environ.get('TRACK_ONE_ARCHIVE_RETURN_WRITE_TASK_IDS', '').strip()
         if return_ids and (not movement_lists or not re.fullmatch(r'[a-z0-9]+(?: +[a-z0-9]+)*', return_ids)
@@ -75,8 +84,9 @@ def task_request(client, baseline, image, family=None):
             raise RuntimeError('Invalid read-only archive list scope')
         if {'name': 'MOVEMENT_ARCHIVE_ENABLED', 'value': 'true'} not in container['environment']:
             raise RuntimeError('Restored movement publisher must be enabled in the selected schedule')
-        runtime_config.update(MOVEMENT_ARCHIVE_READ_ONLY_LIST_IDS=movement_lists,
-                              MOVEMENT_ARCHIVE_SCHEDULED_CARRIER=archive_carrier)
+        if not restored_lists:
+            runtime_config.update(MOVEMENT_ARCHIVE_READ_ONLY_LIST_IDS=movement_lists,
+                                  MOVEMENT_ARCHIVE_SCHEDULED_CARRIER=archive_carrier)
     # Version the reviewed non-secret scope with the release, not shared credentials.
     container['environment'] = [v for v in container.get('environment', []) if v['name'] not in runtime_config]
     container['environment'] += [{'name':k, 'value':v} for k,v in runtime_config.items()]
