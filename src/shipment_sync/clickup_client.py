@@ -195,6 +195,8 @@ class ClickUpClient:
                     master_bl_no=_field_text(fields.get(self.settings.cf_master_bl)),
                     tags=_task_tags(task),
                     ata_field_id=_ata_field_id(fields),
+                    origin_port=_origin_port(fields),
+                    atd_field_id=_named_date_field_id(fields, "atd"),
                     eta_field_id=_named_date_field_id(fields, "eta/"),
                     workflow_status_names=self._workflow_status_names(list_id, _task_status_text(task), list_name),
                 )
@@ -273,6 +275,8 @@ class ClickUpClient:
                     master_bl_no=_field_text(fields.get(self.settings.cf_master_bl)),
                     tags=_task_tags(task),
                     ata_field_id=_ata_field_id(fields),
+                    origin_port=_origin_port(fields),
+                    atd_field_id=_named_date_field_id(fields, "atd"),
                     eta_field_id=_named_date_field_id(fields, "eta/"),
                     workflow_status_names=self._workflow_status_names(list_id, _task_status_text(task), list_obj.get("name")),
                     current_field_values={
@@ -1335,7 +1339,50 @@ def _shipment_destination(fields: dict[str, dict[str, Any]]) -> str | None:
 
 
 def _ata_field_id(fields: dict[str, dict[str, Any]]) -> str | None:
-    return _named_date_field_id(fields, "ata/")
+    matches = [
+        key for key, field in fields.items() if field.get("type") == "date"
+        and str(field.get("name", "")).strip().casefold() in {"ata/", "actual time of arrival"}
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _origin_port(fields):
+    matches = [_field_text(field) for field in fields.values()
+               if str(field.get("name", "")).strip().casefold() in {"pol", "pol/"}]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _maersk_origin_dates(shipment, moves, settings, now):
+    origin_moves = [
+        move for move in moves
+        if (move.transport_mode or "").strip().upper() == "VESSEL"
+        and same_port(shipment.origin_port, move.location_code or move.location)
+    ]
+    actual = [move for move in origin_moves if move.event_state == "actual"
+              and move.event_time is not None and move.event_time <= now]
+    departures = [move for move in actual if _event_code_from_move(move) == "DEPA"]
+    if departures:
+        target = shipment.atd_field_id
+        if target and target not in {settings.cf_etd, settings.cf_eta, settings.cf_discharge_date,
+                                     shipment.eta_field_id, shipment.ata_field_id}:
+            move = min(departures, key=lambda item: item.event_time)
+            value = _coerce_display_date(move.event_time_local_text, move.event_time)
+            if value:
+                return [ShipmentFieldWrite(target, value, "date", "ATD")]
+        return []
+    if any(_event_code_from_move(move) == "LOAD" for move in actual):
+        return []
+    if shipment.atd_field_id and shipment.current_field_values.get(shipment.atd_field_id):
+        return []
+    forecasts = [move for move in origin_moves if move.event_state == "estimated"
+                 and move.event_time is not None and move.event_time > now
+                 and _event_code_from_move(move) == "DEPA"]
+    if forecasts and settings.cf_etd:
+        move = min(forecasts, key=lambda item: item.event_time)
+        value = _coerce_display_date(move.event_time_local_text, move.event_time)
+        if value:
+            return [ShipmentFieldWrite(settings.cf_etd, value, "date", "ETD")]
+    return []
 
 
 def _named_date_field_id(fields: dict[str, dict[str, Any]], name: str) -> str | None:
@@ -1481,7 +1528,11 @@ def _build_direct_event_field_updates(*, status: ShipmentStatus, settings: Setti
         # Inland transport cannot establish ocean ETD or imply an origin barge.
         etd_moves = [move for move in etd_moves
                      if (move.transport_mode or "").strip().upper() not in {"TRUCK", "ROAD", "RAIL", "TRAIN"}]
-    etd_move = _pick_etd_move(etd_moves)
+    if carrier_name(shipping_line) == "Maersk":
+        updates.extend(_maersk_origin_dates(shipment, ordered_moves, settings, datetime.now(timezone.utc)))
+        etd_move = None
+    else:
+        etd_move = _pick_etd_move(etd_moves)
     if (settings.cf_etd and etd_move is not None
             and not (one_origin_forecast and status.origin_departure is not None)):
         etd_value = _coerce_display_date(etd_move.event_time_local_text, etd_move.event_time)

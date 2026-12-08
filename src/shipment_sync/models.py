@@ -25,6 +25,8 @@ class ShipmentRef:
     tags: tuple[str, ...] = ()
     ata_field_id: str | None = None
     eta_field_id: str | None = None
+    origin_port: str | None = None
+    atd_field_id: str | None = None
 
 
 @dataclass

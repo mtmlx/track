@@ -183,6 +183,29 @@ def test_release_binds_read_only_archive_to_supported_carrier(monkeypatch):
                for v in result['containerDefinitions'][0]['environment'])
 
 
+@pytest.mark.parametrize('carrier', release.ARCHIVE_CARRIERS)
+@pytest.mark.parametrize(('restored', 'remaining'), [('1000', '2000'), ('1000 2000', '')])
+def test_restore_approved_list_writeback(monkeypatch, carrier, restored, remaining):
+    monkeypatch.setenv('TRACK_MOVEMENT_READ_ONLY_LIST_IDS', '1000 2000')
+    monkeypatch.setenv('TRACK_MOVEMENT_RESTORE_WRITE_LIST_IDS', restored)
+    baseline = {'family': carrier, 'containerDefinitions': [{
+        'image': 'old', 'environment': [
+            {'name': 'MOVEMENT_ARCHIVE_ENABLED', 'value': 'true'},
+            {'name': 'MOVEMENT_ARCHIVE_READ_ONLY_LIST_IDS', 'value': '1000 2000'},
+        ],
+    }]}
+    shape = SimpleNamespace(members={'family': None, 'containerDefinitions': None})
+    client = SimpleNamespace(meta=SimpleNamespace(service_model=SimpleNamespace(
+        operation_model=lambda _: SimpleNamespace(input_shape=shape))))
+    definition = release.task_request(client, baseline, 'new')
+    env = {v['name']: v['value'] for v in definition['containerDefinitions'][0]['environment']}
+    assert env['MOVEMENT_ARCHIVE_READ_ONLY_LIST_IDS'] == remaining
+    assert env['MOVEMENT_ARCHIVE_ENABLED'] == 'true'
+    monkeypatch.setenv('TRACK_MOVEMENT_RESTORE_WRITE_LIST_IDS', '3000')
+    with pytest.raises(RuntimeError, match='explicit configured read-only lists'):
+        release.task_request(client, baseline, 'new')
+
+
 @pytest.mark.parametrize('carrier', release.CARRIERS)
 def test_all_carriers_use_replacement_eta_target(monkeypatch, carrier):
     monkeypatch.delenv('TRACK_MOVEMENT_READ_ONLY_LIST_IDS', raising=False)
