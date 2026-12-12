@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from shipment_sync.carrier_observation import observation
+
 from datetime import datetime
 import os
 import re
@@ -181,13 +183,20 @@ class WanHaiAdapter(CarrierAdapter):
                         except Exception:
                             detail = None
 
-                    return _status_from_parsed(
+                    status = _status_from_parsed(
                         cargo_type=cargo_type,
                         result=result_data,
                         detail=detail,
                         discovered_containers=discovered_containers,
                         source_url=results_page.url,
                     )
+                    if (result_data.get('reference') or '').strip().upper() == reference.upper():
+                        sample = {'result': result_data}
+                        if (detail and detail.get('booking_reference') == booking_reference
+                                and booking_reference and urljoin(results_page.url, '/') == urljoin(detail_page.url, '/')):
+                            sample['detail'] = detail
+                        status.carrier_observation = observation('wan hai', results_page.url, reference, sample)
+                    return status
                 finally:
                     browser.close()
 

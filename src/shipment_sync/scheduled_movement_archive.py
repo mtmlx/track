@@ -5,6 +5,7 @@ import os
 import re
 from types import SimpleNamespace
 
+from shipment_sync.carrier_observation import HOSTS
 from shipment_sync.carriers.registry import build_carrier_registry
 from shipment_sync.movement_archive import MovementArchivePublisher, carrier
 from shipment_sync.one_write_holds import write_hold_reason
@@ -18,7 +19,8 @@ def read_only_scope():
         return set(), ''
     if any(not re.fullmatch(r'[0-9]+', value) for value in lists):
         raise ValueError('Read-only movement lists must be explicit numeric list IDs')
-    if carrier(line) not in {'one', 'maersk', 'cma cgm'}:
+    if carrier(line) not in {'one', 'maersk', 'cma cgm'} and not (
+            os.getenv('MOVEMENT_OBSERVATIONS_ENABLED') == 'true' and carrier(line) in HOSTS):
         raise ValueError('Unsupported scheduled movement carrier')
     return set(lists), carrier(line)
 
@@ -58,7 +60,7 @@ def publish_read_only(read_shipments, list_ids, line, terminal_statuses, *, retu
                     status = _fetch_carrier_status(adapter, shipment)
                     if publisher.wants_complete_maersk(shipment, status):
                         adapter.capture_booking_movement_evidence(shipment, status)
-                    if status.movement_evidence:
+                    if status.movement_evidence or getattr(status, 'carrier_observation', None):
                         saved = publisher.publish(shipment, status, publisher_origin='SCHEDULED_READ_ONLY_PROVIDER_RESPONSE')
                         result.update({key: saved[key] for key in ('state', 'event_count') if key in saved})
                         if (saved.get('state') in {'ARCHIVED', 'ALREADY_ARCHIVED'} and line == 'one'

@@ -61,6 +61,7 @@ class ShipmentStatus:
     container_movements: list["ContainerMovementRecord"] = field(default_factory=list)
     # Existing provider responses only; excluded from operational field plans.
     movement_evidence: list[dict[str, Any]] = field(default_factory=list)
+    carrier_observation: dict[str, Any] | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass

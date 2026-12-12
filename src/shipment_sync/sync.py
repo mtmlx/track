@@ -557,7 +557,17 @@ def _fetch_carrier_status_in_process(shipment: ShipmentRef, *, timeout_seconds: 
     result_queue = ctx.Queue(maxsize=1)
     process = ctx.Process(target=_fetch_carrier_status_child, args=(shipment, result_queue))
     process.start()
-    process.join(timeout_seconds)
+    # Drain a large carrier response before joining its queue feeder.
+    from time import monotonic
+    end = monotonic() + timeout_seconds
+    result = None
+    while process.is_alive() and monotonic() < end:
+        try:
+            result = result_queue.get(timeout=max(0, min(0.1, end - monotonic())))
+            break
+        except Empty:
+            continue
+    process.join(max(0, end - monotonic()))
     if process.is_alive():
         process.terminate()
         process.join(5)
@@ -570,7 +580,7 @@ def _fetch_carrier_status_in_process(shipment: ShipmentRef, *, timeout_seconds: 
         )
 
     try:
-        outcome, payload = result_queue.get_nowait()
+        outcome, payload = result if result is not None else result_queue.get_nowait()
     except Empty:
         raise RuntimeError(
             f"Carrier lookup process exited without a result for task {shipment.task_id} "

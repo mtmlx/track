@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from shipment_sync.carrier_observation import observation
+
 from datetime import datetime
 import os
 import re
@@ -75,6 +77,7 @@ class GenericLineAdapter(CarrierAdapter):
         )
         source_url = _build_source_url(self.page_link_template, reference, ref_type_code)
         payload, source = self._fetch_payload(reference=reference, ref_type_code=ref_type_code)
+        evidence = observation(self.env_prefix.lower().replace('_', ' '), source.partition(':')[2], reference, payload)
         discovered_containers = extract_container_numbers(payload)
 
         recent_moves = _extract_moves(payload)
@@ -84,6 +87,7 @@ class GenericLineAdapter(CarrierAdapter):
 
         if self.eta_only_mode:
             return ShipmentStatus(
+                carrier_observation=evidence,
                 status_text=_eta_status_text(eta_time),
                 eta_time=eta_time,
                 eta_local_text=eta_local_text,
@@ -112,6 +116,7 @@ class GenericLineAdapter(CarrierAdapter):
         )
 
         return ShipmentStatus(
+            carrier_observation=evidence,
             status_text=status_text,
             location=location,
             event_time=event_time,

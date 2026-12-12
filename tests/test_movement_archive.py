@@ -267,3 +267,33 @@ def test_denied_existing_pointer_read_never_overwrites_latest(fixture, monkeypat
     assert failure.value.response['Error']['Code'] == 'PreconditionFailed'
     assert store.objects['feed/shipment/latest.json'] == prior
     assert store.calls[-1][1]['IfNoneMatch'] == '*'
+
+
+@pytest.mark.parametrize('line,host', [('wan hai','vip.wanhai.com'), ('cosco','elines.coscoshipping.com'),
+                                       ('evergreen','ct.shipmentlink.com')])
+def test_context_never_replaces_native_evidence(fixture, monkeypatch, line, host):
+    from shipment_sync.carrier_observation import observation
+    from shipment_sync.scheduled_movement_archive import read_only_scope
+    publisher, store, shipment, status, _ = fixture
+    publisher.catalog()['tasks']['shipment']['binding']['carrier'] = line.upper()
+    shipment.shipping_line = line
+    status.movement_evidence = []
+    payload = {'vessel': 'Synthetic', 'status': 'estimated', 'secret': 'forbidden'}
+    url = 'https://' + host + '/tracking?token=forbidden'
+    monkeypatch.delenv('MOVEMENT_OBSERVATIONS_ENABLED', raising=False)
+    assert observation(line, url, 'BOOK1', payload) is None
+    monkeypatch.setenv('MOVEMENT_OBSERVATIONS_ENABLED', 'true')
+    monkeypatch.setenv('MOVEMENT_ARCHIVE_READ_ONLY_LIST_IDS','123')
+    monkeypatch.setenv('MOVEMENT_ARCHIVE_SCHEDULED_CARRIER',line)
+    assert read_only_scope() == ({'123'},line)
+    assert not observation(line, 'https://other.example/', 'BOOK1', payload)
+    status.carrier_observation = observation(line, url, 'BOOK1', payload)
+    result = publisher.publish(shipment, status)
+    assert result['state'] == 'OBSERVATION_ONLY' and result['event_count'] == 0
+    assert 'feed/shipment/latest.json' not in store.objects
+    body = store.objects[result['manifest_ref']['key']]
+    assert b'forbidden' not in body and not json.loads(body)['provider_native']
+    assert publisher.publish(shipment, status)['state'] == 'ALREADY_ARCHIVED'
+    status.carrier_observation['request_reference'] = 'FOREIGN'
+    with pytest.raises(ValueError):
+        publisher.publish(shipment, status)

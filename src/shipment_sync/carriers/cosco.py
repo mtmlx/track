@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from shipment_sync.carrier_observation import observation
+
 import base64
 from datetime import datetime
 import hashlib
@@ -109,6 +111,7 @@ class CoscoAdapter(CarrierAdapter):
                 continue
             if self.eta_only_mode:
                 status.status_text = _eta_status_text(status.eta_time)
+            status.carrier_observation = observation('cosco', source.partition(':')[2], reference, payload)
             return status
 
         if last_error is not None:

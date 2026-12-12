@@ -138,6 +138,20 @@ class MovementArchivePublisher:
         binding = self._binding(shipment, status)
         if binding is None:
             return {'state': 'NOT_REGISTERED'}
+        from shipment_sync.carrier_observation import HOSTS
+        line = carrier(binding['carrier'])
+        if line in HOSTS:
+            sample = getattr(status, 'carrier_observation', None)
+            if os.getenv('MOVEMENT_OBSERVATIONS_ENABLED') != 'true' or not sample:
+                return {'state': 'NATIVE_MOVEMENT_UNAVAILABLE'}
+            if (sample['carrier'] != line or sample['host'] not in HOSTS[line]
+                    or set(binding['container_bookings'].values()) != {shipment.booking_no}
+                    or sample['request_reference'] not in {shipment.booking_no, *binding['container_bookings']}):
+                raise ValueError('Observation scope changed')
+            manifest = dict(schema_version=1, reader_id=READER_ID, reader_release_sha256=self.release,
+                            binding=binding, observed_at=sample['observed_at'], observation=sample,
+                            provider_native=False, complete=False, events=[], coverage_reason='CONTEXT_ONLY')
+            return self._store(shipment, manifest, 'observations/')
         batches = getattr(status, 'movement_evidence', [])
         records = []
         native = bool(batches)
@@ -185,11 +199,16 @@ class MovementArchivePublisher:
                     'covered_containers': sorted(covered_units),
                     'all_containers_observed': covered_units == set(binding['container_bookings']),
                     'coverage_reason': 'EXISTING_NATIVE_DCSA_CAPTURE' if native and complete else 'NATIVE_MOVEMENT_EVIDENCE_UNAVAILABLE'}
+        return self._store(shipment, manifest, '')
+
+    def _store(self, shipment, manifest, suffix):
+        binding = manifest['binding']
+        observed = manifest['observed_at']
         body = encoded(manifest)
         if len(body) > MAX_BYTES:
             raise ValueError('Archive write size exceeded')
         sha = hashlib.sha256(body).hexdigest()
-        root = self.prefix + '/' + shipment.task_id + '/'
+        root = self.prefix + '/' + shipment.task_id + '/' + suffix
         latest_key = root + 'latest.json'
         current, current_meta = None, None
         try:
@@ -234,8 +253,8 @@ class MovementArchivePublisher:
         else:
             put['IfNoneMatch'] = '*'
         self.s3.put_object(**put)
-        return {'state': 'ARCHIVED' if native and complete else 'ARCHIVED_READ_GAP',
-                'task_id': shipment.task_id, 'manifest_ref': ref, 'event_count': len(records)}
+        return {'state': 'OBSERVATION_ONLY' if suffix else ('ARCHIVED' if manifest['provider_native'] and manifest['complete'] else 'ARCHIVED_READ_GAP'),
+                'task_id': shipment.task_id, 'manifest_ref': ref, 'event_count': len(manifest['events'])}
 
     def wants_complete_maersk(self, shipment, status):
         """An optional same-worker read; no authority for source field changes."""
